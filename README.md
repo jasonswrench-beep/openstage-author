@@ -16,9 +16,10 @@ tools out of pocket.
 
 ## Status
 
-[OpenStage Author 1.0.0](https://github.com/jasonswrench-beep/openstage-author/releases/tag/v1.0.0) is the first full release, for Windows:
-a signed installer with the editor, the player and what publishing needs. Download `OpenStage-Author-1.0.0-Setup.exe` from that page
-and check it against the SHA-256 given there.
+[OpenStage Author 1.0.1](https://github.com/jasonswrench-beep/openstage-author/releases/tag/v1.0.1) is the current release, for Windows
+(1.0.0 was the first full release; 1.0.1 closes a security finding, so update if you installed 1.0.0): a signed installer with the editor,
+the player and what publishing needs. Download `OpenStage-Author-1.0.1-Setup.exe` from that page and check it against the SHA-256 given
+there.
 
 Keep copies of what you make with it, and try a published course in your own LMS before students see it.
 
