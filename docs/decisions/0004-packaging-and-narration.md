@@ -24,7 +24,7 @@ The editor finds its helpers by looking, in order, at an environment variable an
 
 | Helper | Looked for | Setting |
 |---|---|---|
-| Course checker, migrations, narration tool (`tools/*.py`), schema, themes, the player (`player/publish.ts`) | in the folders above the editor program | `OPENSTAGE_REPO` |
+| Course checker, migrations, narration tool (`tools/*.py`), schema, themes, the player (`player/publish.ts`) | in the folders above the editor program (since 2026-12-01, only in a development build: see below) | `OPENSTAGE_REPO` (development build only) |
 | Python | `python` on the PATH | `OPENSTAGE_PYTHON` |
 | Node | `node` on the PATH | `OPENSTAGE_NODE` |
 | The recorder | beside the editor, or in the repository's build folder | `OPENSTAGE_CAPTURE` |
@@ -33,6 +33,15 @@ The editor finds its helpers by looking, in order, at an environment variable an
 
 The consequence: **an install folder laid out like the repository (the `.exe` at the top, with `tools`, `schema`, `player`, `themes`, `speech` beside it) should work
 with no change to the program.** That is an expectation, not a result; it is the first thing a trial installer would settle.
+
+**Changed 2026-12-01 (security re-review, finding N6).** Looking upward let an installed copy run a file from a folder above its own: the 1.0.0 setup
+left out `tools/slideset.py`, so adding or making a slide set walked up to `C:\tools\slideset.py`, a folder a standard account can make, and ran
+whatever was there as the person using the editor. Now an installed copy looks only in its own folder, where the installer puts everything it runs
+(`LOOK_UPWARD` in `editor/src-tauri/src/lib.rs`). Only a development build also looks upward from the program and from the folder it was started
+from, and reads `OPENSTAGE_REPO`: a debug build, or one made with the `dev-repo` feature, which `OPEN EDITOR.bat` uses because it runs the editor from
+`editor\src-tauri\target\release`. The same goes for the recorder and the speech recogniser: an installed copy finds them beside itself, or where
+`OPENSTAGE_CAPTURE` and `OPENSTAGE_WHISPER` point. `tools/build_installer.py` stops before building when the editor's code names a tool that its
+`TOOLS` list leaves out (`check_tools_named`), so a tool missing from the setup is caught at build time.
 
 ## 2. What an installer would carry
 

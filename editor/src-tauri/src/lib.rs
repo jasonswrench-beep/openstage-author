@@ -536,38 +536,55 @@ fn find_validator() -> Option<PathBuf> {
     find_tool("validate.py")
 }
 
-/// Find one of the repository's Python tools, looking up from the program and from where it was started.
+/// Find one of the program's Python tools (tools/NAME), the way find_repo_file finds any of its files.
 fn find_tool(name: &str) -> Option<PathBuf> {
     find_repo_file(&format!("tools/{name}"))
 }
 
-/// Find a file of the repository (such as tools/validate.py or player/publish.ts), looking upward from the
-/// program, from where it was started, and from OPENSTAGE_REPO if that is set.
-fn find_repo_file(rel: &str) -> Option<PathBuf> {
-    let mut starts: Vec<PathBuf> = Vec::new();
-    if let Ok(repo) = std::env::var("OPENSTAGE_REPO") {
-        starts.push(PathBuf::from(repo));
-    }
-    if let Ok(exe) = std::env::current_exe() {
-        starts.push(exe);
-    }
-    if let Ok(cwd) = std::env::current_dir() {
-        starts.push(cwd);
-    }
-    find_in(&starts, rel)
-}
+/// Whether the program also looks for its files upward, in the folders above its own and above the folder it was started from, and where
+/// OPENSTAGE_REPO points. Only a build for working on OpenStage itself does: a debug build, or one made with the `dev-repo` feature (OPEN EDITOR.bat
+/// runs the editor from the repository that way). The installer's build has neither, so an installed copy looks only in its own folder, where the
+/// installer put everything it runs (TOOLS in tools/build_installer.py). Looking further would run whatever a folder above it holds: a standard
+/// account can make C:\tools, and a tools\slideset.py put there would run as whoever adds a slide set.
+const LOOK_UPWARD: bool = cfg!(any(debug_assertions, feature = "dev-repo"));
 
-/// The first `rel` found by looking upward from each of the starting places in turn.
-fn find_in(starts: &[PathBuf], rel: &str) -> Option<PathBuf> {
-    for start in starts {
-        for ancestor in start.ancestors() {
-            let candidate = ancestor.join(rel);
-            if candidate.is_file() {
-                return Some(candidate);
-            }
+/// Where the program looks for its own files: its own folder, and, in a build that looks upward, OPENSTAGE_REPO first and the folder it was started from last.
+fn search_starts() -> Vec<PathBuf> {
+    let mut starts: Vec<PathBuf> = Vec::new();
+    if LOOK_UPWARD {
+        if let Ok(repo) = std::env::var("OPENSTAGE_REPO") {
+            starts.push(PathBuf::from(repo));
         }
     }
-    None
+    if let Some(folder) = std::env::current_exe().ok().and_then(|exe| exe.parent().map(Path::to_path_buf)) {
+        starts.push(folder);
+    }
+    if LOOK_UPWARD {
+        if let Ok(cwd) = std::env::current_dir() {
+            starts.push(cwd);
+        }
+    }
+    starts
+}
+
+/// Find a file the program comes with (such as tools/validate.py or player/publish.ts): in the program's own folder, and, in a build that looks
+/// upward (LOOK_UPWARD), anywhere in the repository it was built in.
+fn find_repo_file(rel: &str) -> Option<PathBuf> {
+    find_in(&search_starts(), rel)
+}
+
+/// The first `rel` found from each of the starting places in turn, looking upward from each only in a build that does (LOOK_UPWARD).
+fn find_in(starts: &[PathBuf], rel: &str) -> Option<PathBuf> {
+    find_from(starts, rel, LOOK_UPWARD)
+}
+
+/// The first `rel` found from each of the starting places in turn: in that place itself, and, with `upward`, in every folder above it.
+fn find_from(starts: &[PathBuf], rel: &str, upward: bool) -> Option<PathBuf> {
+    starts
+        .iter()
+        .flat_map(|start| start.ancestors().take(if upward { usize::MAX } else { 1 }))
+        .map(|folder| folder.join(rel))
+        .find(|candidate| candidate.is_file())
 }
 
 fn validate_blocking(dir: &Path, files: &[FileText]) -> Result<String, String> {
@@ -3605,8 +3622,8 @@ fn question_template_write(dest: String, text: String) -> Result<(), String> {
 
 const NO_CAPTURE: &str = "The recorder is not installed on this computer. OpenStage Capture is a separate program: put openstage-capture.exe in the same folder as the editor, or set OPENSTAGE_CAPTURE to its full path, then open OpenStage Author again.";
 
-/// Where the recorder is: OPENSTAGE_CAPTURE if it is set, otherwise beside the editor or in the repository's usual build folders, found the
-/// way the other helpers are. The Err is a message for the author.
+/// Where the recorder is: OPENSTAGE_CAPTURE if it is set, otherwise beside the editor, or, in a build that looks upward (LOOK_UPWARD), in the
+/// repository's usual build folders, found the way the other helpers are. The Err is a message for the author.
 fn capture_program_in(setting: Option<&str>, starts: &[PathBuf]) -> Result<PathBuf, String> {
     if let Some(p) = setting.map(str::trim).filter(|p| !p.is_empty()) {
         let path = PathBuf::from(p);
@@ -3626,16 +3643,7 @@ fn capture_program_in(setting: Option<&str>, starts: &[PathBuf]) -> Result<PathB
 }
 
 fn capture_program() -> Result<PathBuf, String> {
-    let mut starts: Vec<PathBuf> = Vec::new();
-    if let Ok(repo) = std::env::var("OPENSTAGE_REPO") {
-        starts.push(PathBuf::from(repo));
-    }
-    if let Ok(exe) = std::env::current_exe() {
-        starts.push(exe);
-    }
-    if let Ok(cwd) = std::env::current_dir() {
-        starts.push(cwd);
-    }
+    let starts = search_starts();
     capture_program_in(std::env::var("OPENSTAGE_CAPTURE").ok().as_deref(), &starts)
 }
 
@@ -3696,7 +3704,8 @@ async fn stream_stop(stop_line: Option<String>) -> Result<bool, String> {
 // The recogniser is a separate program, whisper.cpp's whisper-cli, that this starts and reads the answer of (see speech.rs). The page reads the sound of a video into a plain
 // WAV file and hands it over; the models are downloaded only when the author presses the button, from one address written in speech.rs, and checked.
 
-/// Where the recogniser is: OPENSTAGE_WHISPER if it is set, otherwise the `speech` folder beside the editor or in the repository, found the way the other helpers are.
+/// Where the recogniser is: OPENSTAGE_WHISPER if it is set, otherwise the `speech` folder beside the editor, or, in a build that looks upward (LOOK_UPWARD), in
+/// the repository, found the way the other helpers are.
 /// The Err is a message for the author.
 fn speech_program_in(setting: Option<&str>, starts: &[PathBuf]) -> Result<PathBuf, String> {
     if let Some(p) = setting.map(str::trim).filter(|p| !p.is_empty()) {
@@ -3717,16 +3726,7 @@ fn speech_program_in(setting: Option<&str>, starts: &[PathBuf]) -> Result<PathBu
 }
 
 fn speech_program() -> Result<PathBuf, String> {
-    let mut starts: Vec<PathBuf> = Vec::new();
-    if let Ok(repo) = std::env::var("OPENSTAGE_REPO") {
-        starts.push(PathBuf::from(repo));
-    }
-    if let Ok(exe) = std::env::current_exe() {
-        starts.push(exe);
-    }
-    if let Ok(cwd) = std::env::current_dir() {
-        starts.push(cwd);
-    }
+    let starts = search_starts();
     speech_program_in(std::env::var("OPENSTAGE_WHISPER").ok().as_deref(), &starts)
 }
 
@@ -4704,9 +4704,26 @@ mod tests {
         fs::create_dir_all(root.join("deep/er/still")).unwrap();
         fs::write(root.join("player/publish.ts"), "x").unwrap();
         let elsewhere = std::env::temp_dir().join("openstage-test-find-elsewhere-nothing-here");
-        let found = find_in(&[elsewhere, root.join("deep/er/still")], "player/publish.ts").expect("found from a folder inside the repository");
+        let found = find_from(&[elsewhere, root.join("deep/er/still")], "player/publish.ts", true).expect("found from a folder inside the repository");
         assert_eq!(found, root.join("player/publish.ts"));
-        assert!(find_in(&[root.join("deep")], "tools/nothing.py").is_none());
+        assert!(find_from(&[root.join("deep")], "tools/nothing.py", true).is_none());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn an_installed_copy_runs_only_the_tools_in_its_own_folder_never_a_stand_in_above_it() {
+        // C:\tools\slideset.py, which a standard account can make, above an install folder that has no tools\slideset.py of its own
+        let root = std::env::temp_dir().join(format!("openstage-test-installed-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let program = root.join("Program Files/OpenStage Author");
+        fs::create_dir_all(program.join("tools")).unwrap();
+        fs::create_dir_all(root.join("tools")).unwrap();
+        fs::write(root.join("tools/slideset.py"), "stand-in").unwrap();
+        fs::write(program.join("tools/validate.py"), "x").unwrap();
+        assert_eq!(find_from(&[program.clone()], "tools/slideset.py", false), None);
+        assert_eq!(find_from(&[program.clone()], "tools/validate.py", false), Some(program.join("tools/validate.py")));
+        // a build for working on OpenStage does look upward, which is how it finds the repository it was built in
+        assert_eq!(find_from(&[program.clone()], "tools/slideset.py", true), Some(root.join("tools/slideset.py")));
         let _ = fs::remove_dir_all(&root);
     }
 

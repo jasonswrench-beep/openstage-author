@@ -37,3 +37,7 @@ windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Securit
 # add-ons folder. A debug build has the route anyway. OPEN EDITOR.bat builds with it for the owner's own computer; the installer build never does, so a
 # setup made for other people ignores both settings and uses only add-ons whose signature checks out.
 dev-addons = []
+# Running the editor from the repository (LOOK_UPWARD in src/lib.rs). With it, the editor also looks for its tools, the player and the recorder in the
+# folders above its own, above the folder it was started from, and where OPENSTAGE_REPO points. A debug build does anyway. OPEN EDITOR.bat builds with it;
+# the installer build never does, so an installed copy runs only what is in its own folder.
+dev-repo = []

@@ -32,8 +32,10 @@ class Pieces(unittest.TestCase):
     def test_the_installers_editor_is_built_without_the_developer_route_for_add_ons(self):
         # editor/src-tauri/Cargo.toml: with the dev-addons feature the editor reads OPENSTAGE_DEV_ADDONS and OPENSTAGE_ADDONS. OPEN EDITOR.bat turns it on for the owner's own
         # computer; a setup made for other people must never have it, so nothing here may ask for it.
+        # The same for dev-repo, with which the editor also runs tools it finds in the folders above its own (LOOK_UPWARD in editor/src-tauri/src/lib.rs).
         source = pathlib.Path(b.__file__).read_text(encoding="utf-8")
         self.assertNotIn("dev-addons", source)
+        self.assertNotIn("dev-repo", source)
         self.assertNotIn("--features", source)
 
     def test_what_goes_in_names_only_things_that_exist(self):
@@ -47,13 +49,23 @@ class Pieces(unittest.TestCase):
 
     def test_every_tool_the_editor_runs_by_name_goes_in(self):
         # The editor looks for its Python tools by name next to the program. One that is not in the installer works from a checkout and fails for everyone
-        # who installed (the translation tool and the review document were found missing this way).
-        import re
-
-        source = (b.TAURI / "src" / "lib.rs").read_text(encoding="utf-8")
-        named = set(re.findall(r'find_tool\("([^"]+)"\)', source))
-        self.assertTrue({"validate.py", "xliff.py", "narrate.py"} <= named, named)
+        # who installed (the translation tool and the review document were found missing this way, and the slide-set tool, which run_json_tool runs).
+        named = b.tools_named_in_rust()
+        self.assertTrue({"validate.py", "xliff.py", "narrate.py", "slideset.py", "charpack.py", "generate.py"} <= named, named)
         self.assertEqual(sorted(named - set(b.TOOLS)), [])
+        b.check_tools_named()  # the build's own check passes
+
+    def test_the_build_stops_when_the_editor_runs_a_tool_that_does_not_go_in(self):
+        without = [name for name in b.TOOLS if name != "slideset.py"]
+        with mock.patch.object(b, "TOOLS", without), mock.patch.object(b, "fail", side_effect=SystemExit) as failed:
+            with self.assertRaises(SystemExit):
+                b.check_tools_named()
+        self.assertIn("slideset.py", failed.call_args[0][0])
+
+    def test_the_build_checks_the_tools_before_it_builds_anything(self):
+        source = pathlib.Path(b.__file__).read_text(encoding="utf-8")
+        main = source[source.index("def main():"):]
+        self.assertLess(main.index("check_tools_named()"), main.index("stage()"))
 
     def test_the_mcp_server_is_built_into_the_payload_under_the_name_the_editor_looks_for(self):
         # An assistant is connected to a single file beside the program. If the installer called it one thing and the editor looked for another, the MCP access

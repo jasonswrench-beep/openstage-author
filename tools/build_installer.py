@@ -34,6 +34,7 @@ from source always has.
 import hashlib
 import json
 import os
+import re
 import tomllib
 import shutil
 import subprocess
@@ -79,11 +80,16 @@ NARRATION_PYTHON_REQUIREMENTS = ROOT / "tools" / "narration-python-requirements.
 # Put in each Python as sitecustomize.py: it keeps another installed Python's folders off the search path (see the file).
 SITECUSTOMIZE = ROOT / "tools" / "bundled_sitecustomize.py"
 
+# The ways the editor's Rust code names a tool it runs: find_tool("validate.py"), run_json_tool("slideset.py", ...) and find_repo_file("tools/generate.py").
+# check_tools_named stops the build when one of them is missing from TOOLS. An installed copy looks for its tools only in its own folder (LOOK_UPWARD in
+# editor/src-tauri/src/lib.rs), so a tool left out is missing there, and the feature that runs it fails for everyone who installed.
+RUST_TOOL_NAMES = re.compile(r'\b(?:find_tool|run_json_tool)\(\s*"([^"]+)"|\bfind_repo_file\(\s*"tools/([^"]+)"')
+
 # Only these example courses go in (the others are test material).
 EXAMPLES = ["minimal.osproj", "interactions.osproj", "question-types.osproj", "lesson-parts.osproj", "scenario.osproj", "timed-media.osproj", "looks.osproj", "branching.osproj",
             # Every ready-made game, finished, so there is something to play at once (Jason, 2026-11-10).
             "quiz-board.osproj", "prize-ladder.osproj", "escape-room.osproj", "order-challenge.osproj"]
-TOOLS = ["validate.py", "migrate.py", "narrate.py", "narration_key.py", "quiztext.py", "generate.py", "voice_sample.py", "kokoro-voices.json", "openai-voices.json", "download-types.json", "theme-rules.json", "narration-requirements.txt", "docopt-0.6.2-py2.py3-none-any.whl", "kokoro_model.py", "kokoro-model.json", "charpack.py", "pngio.py", "xliff.py", "review_doc.py", "player-text.json", "a11y-rules.json"]
+TOOLS = ["validate.py", "migrate.py", "narrate.py", "narration_key.py", "quiztext.py", "generate.py", "voice_sample.py", "kokoro-voices.json", "openai-voices.json", "download-types.json", "theme-rules.json", "narration-requirements.txt", "docopt-0.6.2-py2.py3-none-any.whl", "kokoro_model.py", "kokoro-model.json", "charpack.py", "pngio.py", "xliff.py", "review_doc.py", "player-text.json", "a11y-rules.json", "slideset.py"]
 PLAYER_PACKAGES = [("esbuild",), ("@esbuild", "win32-x64"), ("fflate",)]
 # The file the MCP server is shipped as, beside the player. The editor looks for it by this name.
 MCP_SERVER = "openstage-mcp.mjs"
@@ -256,6 +262,23 @@ def build_recorder():
     if done.returncode != 0 or not built.is_file():
         fail("the recorder did not build. Run OPEN EDITOR.bat once (it fetches what the recorder is built from), then try again.")
     return built
+
+
+def tools_named_in_rust():
+    """Every file in tools/ that the editor's Rust code names (RUST_TOOL_NAMES)."""
+    names = set()
+    for source in sorted((TAURI / "src").rglob("*.rs")):
+        for found in RUST_TOOL_NAMES.finditer(source.read_text(encoding="utf-8", errors="replace")):
+            names.add(found.group(1) or found.group(2))
+    return names
+
+
+def check_tools_named():
+    """Stop the build, before anything is built, when the editor names a tool that TOOLS leaves out."""
+    missing = sorted(tools_named_in_rust() - set(TOOLS))
+    if missing:
+        fail("the editor runs tools that TOOLS in tools/build_installer.py leaves out, so an installed copy would not have them: " + ", ".join(missing) +
+             ". Add them to TOOLS.")
 
 
 def copy_tree(src, dst, skip=()):
@@ -531,6 +554,7 @@ def main():
             say("  " + p)
         say("Every file that should be signed is signed and timestamped." if not problems else f"{len(problems)} problems.")
         return 1 if problems else 0
+    check_tools_named()
     trial = "--trial" in sys.argv
     version = sys.argv[sys.argv.index("--version") + 1] if "--version" in sys.argv else None
     sign = "--sign" in sys.argv

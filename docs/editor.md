@@ -1016,8 +1016,11 @@ built yet, so apart from the check dialog in the first item nothing here shows o
   is in keeps focus and its cursor. It is rebuilt only when it needs different controls.
 - The validator is still Python. Rewriting it in Rust, so the editor needs nothing installed, is the
   planned next step for that piece.
-- Preview and Publish find `player/publish.ts` by looking upward from the program, so the editor has to sit
-  inside the repository for now. A preview is laid out in `%TEMP%\openstage-author-preview`, with the
+- Preview and Publish find `player/publish.ts` the way the editor finds all its own files: an installed copy
+  only in its own folder, and a development build (a debug build, or `OPEN EDITOR.bat`'s, made with the
+  `dev-repo` feature) also in the folders above it and where `OPENSTAGE_REPO` points, so it can run from
+  the repository. An installed copy never looks above its own folder, so it cannot be made to run a stand-in
+  put there (`docs/decisions/0004-packaging-and-narration.md`). A preview is laid out in `%TEMP%\openstage-author-preview`, with the
   project's assets and narration audio linked in (hard links where the drives match, copies otherwise), and
   `OPENSTAGE_NO_BROWSER` makes the "open in browser" step do nothing, for automated tests.
 - `window.__openstageTestPick` is a test seam: set it to a function returning a path, and the file

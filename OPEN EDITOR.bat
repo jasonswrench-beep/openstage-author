@@ -68,8 +68,9 @@ if not exist node_modules call npm ci
 if errorlevel 1 goto :failed
 call npm run build
 if errorlevel 1 goto :failed
-REM dev-addons is the developer route for add-ons (OPENSTAGE_DEV_ADDONS, see docs/presenter.md). This is the build for this computer; the installer's build leaves it out.
-call npx tauri build --no-bundle --features dev-addons
+REM dev-addons is the developer route for add-ons (OPENSTAGE_DEV_ADDONS, see docs/presenter.md). dev-repo lets the editor find its tools, the player and the
+REM recorder in this repository, since it runs from editor\src-tauri\target\release. This is the build for this computer; the installer's build leaves both out.
+call npx tauri build --no-bundle --features dev-addons,dev-repo
 if errorlevel 1 goto :failed
 popd
 
