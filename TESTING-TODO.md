@@ -6,7 +6,9 @@ Things that only a person can check, kept as work goes on. Everything else is te
 
 OpenStage Author is being built for Apple silicon Macs (`docs/MAC.md`). GitHub's Mac builds it and runs its tests, and the signed test build is
 checked by Apple's notary service, but nobody has opened it on a Mac. Get the test build from the "Mac app" run (Actions, the newest signed run,
-the `.dmg` at the bottom of its page), open the `.dmg` and drag OpenStage Author to Applications.
+the `.dmg` at the bottom of its page), open the `.dmg` and drag OpenStage Author to Applications. The first good one is run 47685297778
+(`OpenStage-Author-test-2af5fb9-mac-apple-silicon.dmg`, 2026-12-06): notarized, stapled, and accepted by the Mac's Gatekeeper check on
+GitHub's Mac. GitHub keeps a run's files for 90 days unless the repository says otherwise.
 
 - [ ] **It opens.** Double-click it in Applications. The Mac should open it without a warning about an unknown developer. Help, About should
   show macOS and its version, and the recorder, the speech recogniser, Python and Node inside the app.
