@@ -22,6 +22,9 @@ const capture = findCapture(process.env, repo);
 const browser = findBrowser();
 const canMakeVideo = (process.platform === "win32" || process.platform === "darwin") && havePython && capture !== null && browser !== null;
 const why = canMakeVideo ? false : "needs Windows or a Mac, Python, the video exporter and Edge or Chrome";
+// The checks of captions and of a video's length need narration with audio, which needs the narration voice (OPENSTAGE_KOKORO_PYTHON).
+// Without it the course is published silent: there are no captions, and every slide is the silent length.
+const whyVoiced = why || (process.env["OPENSTAGE_KOKORO_PYTHON"] ? false : "needs the narration voice (OPENSTAGE_KOKORO_PYTHON) as well");
 
 interface Video { file: string; captions: string | null; seconds: number; slides: number; pictures: number; notes: string[] }
 interface Result { ok: boolean; zip: string | null; zips: Record<string, string>; review: string | null; video: Video | null; videoError?: string | null; slides?: number }
@@ -122,7 +125,7 @@ test("when the video cannot be made the packages still are, and the tool says wh
   }
 });
 
-test("a course is made into a video with captions beside it, and the video reads back at the length it was made", { skip: why }, () => {
+test("a course is made into a video with captions beside it, and the video reads back at the length it was made", { skip: whyVoiced }, () => {
   const dir = scratch();
   try {
     const { result, status } = run(path.join(examples, "minimal.osproj"), path.join(dir, "course"), ["--targets=scorm12,mp4"]);
@@ -178,7 +181,7 @@ function withFade(dir: string): string {
   return copy;
 }
 
-test("an object that fades in is several pictures in the video, and with motion off it is a cut", { skip: why }, () => {
+test("an object that fades in is several pictures in the video, and with motion off it is a cut", { skip: whyVoiced }, () => {
   const dir = scratch();
   try {
     const plain = run(path.join(examples, "minimal.osproj"), path.join(dir, "plain"), ["--targets=mp4"]).result.video!;
