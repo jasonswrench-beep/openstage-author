@@ -297,7 +297,10 @@ def build_whisper():
     if got != WHISPER_COMMIT:
         fail(f"the whisper.cpp source is {got}, not the tested {WHISPER_TAG} ({WHISPER_COMMIT}). Delete {src} and run this again.")
     out = BUILD / "whisper-build"
-    run(["cmake", "-S", src, "-B", out, *WHISPER_CMAKE])
+    # The source and build folders are written into the program wherever the code names its own file (in its error messages); they are
+    # written as short relative names instead, so the program does not name the folder of the computer that built it.
+    mapped = f"-ffile-prefix-map={src}=whisper.cpp -ffile-prefix-map={out}=whisper-build -ffile-prefix-map={ROOT}=openstage-author"
+    run(["cmake", "-S", src, "-B", out, *WHISPER_CMAKE, f"-DCMAKE_C_FLAGS={mapped}", f"-DCMAKE_CXX_FLAGS={mapped}", f"-DCMAKE_OBJC_FLAGS={mapped}"])
     run(["cmake", "--build", out, "--target", "whisper-cli", "-j", str(os.cpu_count() or 4)])
     program = out / "bin" / "whisper-cli"
     if not program.is_file():
@@ -375,7 +378,10 @@ def stage():
         kinds = subprocess.run(["lipo", "-archs", str(p)], capture_output=True, text=True).stdout.split()
         if "arm64" not in kinds:
             fail(f"{p} is not for Apple silicon ({' '.join(kinds) or 'unknown'}).")
-    named = win.personal_paths(programs(PAYLOAD) + [MAC / f"openstage-capture-{TARGET}"])
+    # Only the programs built here are checked for the folder they were built in. Python, its packages, Node and esbuild are downloaded
+    # and checked against their published hashes, so they are as their makers built them; many were built on GitHub's Macs, whose user
+    # folder (/Users/runner) is also this build's when it runs there.
+    named = win.personal_paths([PAYLOAD / "speech" / "whisper-cli", MAC / f"openstage-capture-{TARGET}"])
     if named:
         fail("these programs name the user folder of the computer that built them:\n  " + "\n  ".join(f"{p} ({hit})" for p, hit in named))
 
