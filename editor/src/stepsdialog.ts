@@ -164,7 +164,7 @@ export function openSteps(opts: StepsOptions): Promise<string> {
           const now = stepById(stepId)?.box;
           if (d === undefined || now === null || now === undefined) return;
           e.preventDefault();
-          const big = e.ctrlKey ? 5 : 1;
+          const big = e.ctrlKey || e.metaKey ? 5 : 1;
           const next = nudgeBox(now, d[0] * big, d[1] * big, e.shiftKey);
           setBox(stepId, i, next, `${e.shiftKey ? "Now" : "Moved to"} ${percent(next.x)} percent from the left, ${percent(next.y)} from the top, ${percent(next.width)} wide, ${percent(next.height)} high.`);
         });

@@ -160,7 +160,7 @@ export function mountItemForm(container: HTMLElement, session: EditSession, opti
     input.addEventListener("change", commit);
     (input as HTMLElement).addEventListener("keydown", (e) => {
       const multiline = boxOptions.multiline === true;
-      if (e.key === "Enter" && (!multiline || e.ctrlKey)) {
+      if (e.key === "Enter" && (!multiline || e.ctrlKey || e.metaKey)) {
         e.preventDefault();
         commit();
       } else if (e.key === "Escape") {
