@@ -440,9 +440,14 @@ def check_app(app, signed):
         if subprocess.run(["/usr/libexec/PlistBuddy", "-c", f"Print :{key}", str(contents / "Info.plist")], capture_output=True).returncode != 0:
             fail(f"Info.plist has no {key}.")
     run([contents / "MacOS" / "openstage-capture", "--help"], stdout=subprocess.DEVNULL)
+    # -B: Python must not write its compiled copies (__pycache__) into the app, which would break the app's signature. The editor keeps
+    # them in its own data folder (PYTHONPYCACHEPREFIX), so this check must not leave any either.
     for py in ("python", "python-narration"):
-        run([res / py / "bin" / "python3", "-c", "import ssl, sqlite3, ctypes, json"])
-    run([res / "python" / "bin" / "python3", "-c", "import jsonschema"])
+        run([res / py / "bin" / "python3", "-B", "-c", "import ssl, sqlite3, ctypes, json"])
+    run([res / "python" / "bin" / "python3", "-B", "-c", "import jsonschema"])
+    left = [p for p in res.rglob("__pycache__")]
+    if left:
+        fail(f"starting the helpers left compiled Python in the app, which breaks its signature: {left[0]}")
     run([res / "node" / "node", "--version"], stdout=subprocess.DEVNULL)
     run([res / "speech" / "whisper-cli", "--help"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     inside = programs(contents)
