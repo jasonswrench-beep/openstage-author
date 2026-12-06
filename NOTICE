@@ -92,6 +92,17 @@ The editor program (the editor/ folder) and the publishing tools
   The editor shows its windows with Microsoft's WebView2, which is part of Windows 11 and is installed separately on older Windows. OpenStage Author does
   not include it.
 
+The Mac version (Apple silicon; tools/build_mac.py, docs/MAC.md)
+  The Mac app carries what the Windows installer carries, made for the Mac: Python 3.14.10 and 3.12.16 as built by python-build-standalone
+  (https://github.com/astral-sh/python-build-standalone, Astral; the Python Software Foundation License for Python itself, with OpenSSL under the
+  Apache License 2.0, SQLite in the public domain, and libffi, zlib, bzip2, xz and libedit under permissive licences; the project's build scripts,
+  under the Mozilla Public License 2.0, are not included; the GNU libraries readline and gdbm are not in it, and the build checks that), Node for
+  macOS (https://nodejs.org, MIT License, its licence in the node folder), esbuild's Mac program (MIT), and whisper.cpp's whisper-cli built from
+  the same source as on Windows, with Apple's Metal (MIT License; whisper.cpp-LICENSE.txt in the speech folder). The recorder records through
+  services that are part of macOS (ScreenCaptureKit, AVFoundation, Core Text, ImageIO); none of that is distributed with it. Saved keys are kept in
+  the Mac's keychain through the security-framework crate (MIT or Apache-2.0), listed in THIRD-PARTY.md with the other crates. The editor shows
+  its windows with the Mac's own WebKit, which is part of macOS.
+
 Any further bundled model or library is listed here with its licence before
 it ships. Open weights are not automatically open source: check each one.
 

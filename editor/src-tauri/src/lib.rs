@@ -548,7 +548,33 @@ fn find_tool(name: &str) -> Option<PathBuf> {
 /// account can make C:\tools, and a tools\slideset.py put there would run as whoever adds a slide set.
 const LOOK_UPWARD: bool = cfg!(any(debug_assertions, feature = "dev-repo"));
 
+/// The Python the course tools run with when nothing else is named: `python` on Windows, `python3` on a Mac (which has no `python`).
+const DEFAULT_PYTHON: &str = if cfg!(windows) { "python" } else { "python3" };
+
+/// The folder the program itself is in.
+fn exe_folder() -> Option<PathBuf> {
+    std::env::current_exe().ok().and_then(|exe| exe.parent().map(Path::to_path_buf))
+}
+
+/// The folder the files that come with the program are in (the tools, the player, the Pythons, Node, the speech recogniser). On Windows that is
+/// the program's own folder. A Mac app keeps its program in `Contents/MacOS` and everything else in `Contents/Resources`, so on a Mac it is that
+/// folder when the program is inside an app (docs/MAC.md); run from a build folder, it is the program's own folder there too.
+fn program_folder() -> Option<PathBuf> {
+    program_folder_for(&exe_folder()?)
+}
+
+fn program_folder_for(exe_dir: &Path) -> Option<PathBuf> {
+    if cfg!(target_os = "macos") && exe_dir.file_name().is_some_and(|n| n == "MacOS") {
+        let resources = exe_dir.parent()?.join("Resources");
+        if resources.is_dir() {
+            return Some(resources);
+        }
+    }
+    Some(exe_dir.to_path_buf())
+}
+
 /// Where the program looks for its own files: its own folder, and, in a build that looks upward, OPENSTAGE_REPO first and the folder it was started from last.
+/// In a Mac app that is the app's `Contents/Resources` first, then `Contents/MacOS`, where the recorder sits beside the program.
 fn search_starts() -> Vec<PathBuf> {
     let mut starts: Vec<PathBuf> = Vec::new();
     if LOOK_UPWARD {
@@ -556,7 +582,10 @@ fn search_starts() -> Vec<PathBuf> {
             starts.push(PathBuf::from(repo));
         }
     }
-    if let Some(folder) = std::env::current_exe().ok().and_then(|exe| exe.parent().map(Path::to_path_buf)) {
+    if let Some(folder) = program_folder() {
+        starts.push(folder);
+    }
+    if let Some(folder) = exe_folder().filter(|f| !starts.contains(f)) {
         starts.push(folder);
     }
     if LOOK_UPWARD {
@@ -601,7 +630,7 @@ fn validate_blocking(dir: &Path, files: &[FileText]) -> Result<String, String> {
             let rel = safe_relative(&f.path)?;
             fs::write(temp.join(rel), f.text.as_bytes()).map_err(|e| e.to_string())?;
         }
-        let python = std::env::var("OPENSTAGE_PYTHON").unwrap_or_else(|_| "python".into());
+        let python = std::env::var("OPENSTAGE_PYTHON").unwrap_or_else(|_| DEFAULT_PYTHON.into());
         let mut cmd = Command::new(python);
         // No -I here. Isolated mode would ignore packages installed for just the current user,
         // which is where "pip install --user" puts jsonschema.
@@ -633,7 +662,7 @@ fn validate_blocking(dir: &Path, files: &[FileText]) -> Result<String, String> {
 /// It keeps a backup of the old files inside the project. Returns the tool's JSON report.
 fn migrate_blocking(dir: &Path) -> Result<String, String> {
     let tool = find_tool("migrate.py").ok_or("Could not find tools/migrate.py.")?;
-    let python = std::env::var("OPENSTAGE_PYTHON").unwrap_or_else(|_| "python".into());
+    let python = std::env::var("OPENSTAGE_PYTHON").unwrap_or_else(|_| DEFAULT_PYTHON.into());
     let mut cmd = Command::new(python);
     cmd.arg(&tool).arg(dir).arg("--json");
     #[cfg(windows)]
@@ -652,7 +681,7 @@ fn migrate_blocking(dir: &Path) -> Result<String, String> {
 /// an {"ok":false,"message":...} answer for the author; only a tool that cannot run at all is an Err.
 fn translation_tool(args: &[std::ffi::OsString]) -> Result<String, String> {
     let tool = find_tool("xliff.py").ok_or("Could not find tools/xliff.py.")?;
-    let python = std::env::var("OPENSTAGE_PYTHON").unwrap_or_else(|_| "python".into());
+    let python = std::env::var("OPENSTAGE_PYTHON").unwrap_or_else(|_| DEFAULT_PYTHON.into());
     let mut cmd = Command::new(python);
     cmd.arg(&tool).args(args).arg("--json");
     #[cfg(windows)]
@@ -748,10 +777,24 @@ fn kill_tree(pid: u32) {
         use std::os::windows::process::CommandExt;
         let _ = Command::new("taskkill").args(["/PID", &pid.to_string(), "/T", "/F"]).creation_flags(0x0800_0000).output();
     }
-    #[cfg(not(windows))]
-    {
-        let _ = Command::new("kill").args(["-TERM", &pid.to_string()]).output();
+    // Elsewhere each helper is started in a process group of its own (own_group), so the whole group is stopped: Node and the Python it started.
+    // KILL, not TERM: on a Mac the recorder takes TERM as "stop and save", and this is only used when asking nicely has not worked.
+    #[cfg(unix)]
+    unsafe {
+        libc::killpg(pid as libc::pid_t, libc::SIGKILL);
+        libc::kill(pid as libc::pid_t, libc::SIGKILL);
     }
+}
+
+/// Start a helper in a process group of its own (on a Mac), so that kill_tree can stop it and everything it starts.
+fn own_group(cmd: &mut Command) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        cmd.process_group(0);
+    }
+    #[cfg(not(unix))]
+    let _ = cmd;
 }
 
 /// Run a command to the end and return what it printed. Cancelling the job stops it.
@@ -768,6 +811,7 @@ fn run_job_input(mut cmd: Command, input: Option<Vec<u8>>) -> Result<std::proces
         use std::os::windows::process::CommandExt;
         cmd.creation_flags(0x0800_0000); // no console window flashing up
     }
+    own_group(&mut cmd);
     let mut child = cmd.spawn().map_err(|e| {
         if e.kind() == std::io::ErrorKind::NotFound { JobError::Missing } else { JobError::Failed(e.to_string()) }
     })?;
@@ -817,6 +861,7 @@ fn run_streaming(mut cmd: Command, mut on_line: impl FnMut(&str)) -> Result<std:
         use std::os::windows::process::CommandExt;
         cmd.creation_flags(0x0800_0000); // no console window flashing up
     }
+    own_group(&mut cmd);
     let mut child = cmd.spawn().map_err(|e| {
         if e.kind() == std::io::ErrorKind::NotFound { JobError::Missing } else { JobError::Failed(e.to_string()) }
     })?;
@@ -1203,15 +1248,31 @@ fn engine_layout() -> Option<engine::Layout> {
 
 /// The Python that travels with an installed editor, if this is one.
 fn bundled_python() -> Option<PathBuf> {
-    let exe = std::env::current_exe().ok()?;
-    bundled_helper_in(exe.parent()?, "python", "python.exe")
+    bundled_helper_in(&program_folder()?, "python", PYTHON_PROGRAM)
 }
+
+/// Where a bundled Python's program is inside its folder: `python.exe` in python.org's Windows copy, `bin/python3` in the Mac one
+/// (python-build-standalone, docs/MAC.md).
+const PYTHON_PROGRAM: &str = if cfg!(windows) { "python.exe" } else { "bin/python3" };
+/// Node's program inside its folder: the build puts only the program and its licence there.
+const NODE_PROGRAM: &str = if cfg!(windows) { "node.exe" } else { "node" };
+
+/// A bundled Python's own packages folder (where its pip is): `Lib\site-packages` on Windows, `lib/python3.x/site-packages` on a Mac.
+fn bundled_site_packages(python: &Path) -> Option<PathBuf> {
+    if cfg!(windows) {
+        return python.parent().map(|p| p.join("Lib").join("site-packages"));
+    }
+    let lib = python.parent()?.parent()?.join("lib");
+    fs::read_dir(&lib).ok()?.flatten().map(|e| e.path().join("site-packages")).find(|p| p.is_dir() && p.parent().and_then(Path::file_name).is_some_and(|n| n.to_string_lossy().starts_with("python3")))
+}
+
+/// The locked list of the narration voice's packages: the Windows one, or the one locked on a Mac (the packages are built differently for each).
+const NARRATION_REQUIREMENTS: &str = if cfg!(target_os = "macos") { "narration-requirements-mac.txt" } else { "narration-requirements.txt" };
 
 /// The narration voice's own Python (3.12), which travels with an installed editor beside the other one: Kokoro does not run on the newer Python
 /// the course tools use.
 fn bundled_narration_python() -> Option<PathBuf> {
-    let exe = std::env::current_exe().ok()?;
-    bundled_helper_in(exe.parent()?, engine::PYTHON_FOLDER, "python.exe")
+    bundled_helper_in(&program_folder()?, engine::PYTHON_FOLDER, PYTHON_PROGRAM)
 }
 
 /// The Python the author named for Kokoro (OPENSTAGE_KOKORO_PYTHON), if it is there. It wins over everything else.
@@ -1678,7 +1739,7 @@ fn ai_settings(app: &tauri::AppHandle) -> AiSettings {
 
 /// The Python that runs the tools that need only the standard library.
 fn tools_python() -> PathBuf {
-    PathBuf::from(std::env::var("OPENSTAGE_PYTHON").unwrap_or_else(|_| "python".into()))
+    PathBuf::from(std::env::var("OPENSTAGE_PYTHON").unwrap_or_else(|_| DEFAULT_PYTHON.into()))
 }
 
 const NO_PYTHON: &str = "Python could not be started, and it is needed to reach these services and to run voice plugins. Install Python from python.org (tick Add python.exe to PATH), or set OPENSTAGE_PYTHON to its python.exe, then open OpenStage Author again.";
@@ -2494,18 +2555,19 @@ fn system_dir() -> PathBuf {
 
 fn engine_install_problem() -> String {
     let Some(python) = bundled_narration_python() else { return NO_BUNDLED_PYTHON.to_string() };
-    if !engine::runtime_missing(&system_dir()).is_empty() {
+    // Only Windows needs Microsoft's runtime; a Mac has what PyTorch needs.
+    if cfg!(windows) && !engine::runtime_missing(&system_dir()).is_empty() {
         return format!("The narration voice needs Microsoft's Visual C++ runtime, which is not on this computer. Install it from Microsoft ({}), then try again.", engine::RUNTIME_URL);
     }
-    let pip = python.parent().map(|p| p.join("Lib").join("site-packages").join("pip")).filter(|p| p.is_dir());
+    let pip = bundled_site_packages(&python).map(|p| p.join("pip")).filter(|p| p.is_dir());
     if pip.is_none() {
         return "The narration voice's Python that came with this copy has no pip, so the voice cannot be installed from here.".to_string();
     }
     if engine_layout().is_none() {
         return "The editor has no data folder to install the narration voice into.".to_string();
     }
-    if find_tool("narration-requirements.txt").is_none() {
-        return "The list of what the narration voice needs (tools/narration-requirements.txt) is missing from this copy.".to_string();
+    if find_tool(NARRATION_REQUIREMENTS).is_none() {
+        return format!("The list of what the narration voice needs (tools/{NARRATION_REQUIREMENTS}) is missing from this copy.");
     }
     if find_tool("kokoro_model.py").is_none() || find_tool("kokoro-model.json").is_none() {
         return "What fetches and checks the voice model (tools/kokoro_model.py and tools/kokoro-model.json) is missing from this copy.".to_string();
@@ -2533,16 +2595,28 @@ struct AboutInfo {
     arch: String,
 }
 
-/// The Windows version as `ver` says it ("Microsoft Windows [Version 10.0.26200.1]"), or "unknown".
+/// The system's version: on Windows as `ver` says it ("Microsoft Windows [Version 10.0.26200.1]"), on a Mac as "macOS " and what `sw_vers` says
+/// ("macOS 15.1"), or "unknown".
 fn windows_version() -> String {
-    let mut cmd = Command::new("cmd");
-    cmd.args(["/C", "ver"]);
     #[cfg(windows)]
-    {
+    let mut cmd = {
         use std::os::windows::process::CommandExt;
-        cmd.creation_flags(0x0800_0000);
+        let mut cmd = Command::new("cmd");
+        cmd.args(["/C", "ver"]).creation_flags(0x0800_0000);
+        cmd
+    };
+    #[cfg(not(windows))]
+    let mut cmd = {
+        let mut cmd = Command::new("/usr/bin/sw_vers");
+        cmd.arg("-productVersion");
+        cmd
+    };
+    let said = cmd.output().ok().map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).filter(|s| !s.is_empty());
+    match said {
+        Some(v) if cfg!(target_os = "macos") => format!("macOS {v}"),
+        Some(v) => v,
+        None => "unknown".into(),
     }
-    cmd.output().ok().map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).filter(|s| !s.is_empty()).unwrap_or_else(|| "unknown".into())
 }
 
 /// A helper's place for the About window: the one that is set or found, or what would be used.
@@ -2747,7 +2821,7 @@ fn about_info(app: tauri::AppHandle) -> Result<String, String> {
 /// Check for updates, when the author asks (updates.rs): whether a newer version is published, in words, with its page. Nothing is installed.
 #[tauri::command]
 async fn check_for_updates() -> Result<String, String> {
-    let program_dir = std::env::current_exe().ok().and_then(|exe| exe.parent().map(Path::to_path_buf));
+    let program_dir = program_folder();
     tauri::async_runtime::spawn_blocking(move || updates::check(program_dir.as_deref()).to_string()).await.map_err(|e| e.to_string())
 }
 
@@ -2813,7 +2887,7 @@ fn engine_status() -> Result<String, String> {
     serde_json::to_string(&EngineStatus {
         state,
         can_install: problem.is_empty(),
-        runtime_missing: bundled_narration_python().is_some() && !engine::runtime_missing(&system_dir()).is_empty(),
+        runtime_missing: cfg!(windows) && bundled_narration_python().is_some() && !engine::runtime_missing(&system_dir()).is_empty(),
         outdated: engine_setting().is_none() && layout.as_ref().is_some_and(engine::outdated),
         problem,
         folder: layout.map(|l| l.root.to_string_lossy().into_owned()).unwrap_or_default(),
@@ -2903,7 +2977,7 @@ async fn engine_install(app: tauri::AppHandle) -> Result<(), String> {
     if !problem.is_empty() {
         return Err(problem);
     }
-    let (python, layout, requirements) = (bundled_narration_python().ok_or(NO_BUNDLED_PYTHON)?, engine_layout().ok_or("No data folder.")?, find_tool("narration-requirements.txt").ok_or("No list of packages.")?);
+    let (python, layout, requirements) = (bundled_narration_python().ok_or(NO_BUNDLED_PYTHON)?, engine_layout().ok_or("No data folder.")?, find_tool(NARRATION_REQUIREMENTS).ok_or("No list of packages.")?);
     let model_tool = find_tool("kokoro_model.py").ok_or("No tool to fetch the voice model.")?;
     tauri::async_runtime::spawn_blocking(move || {
         let _slot = JobSlot::take()?;
@@ -3838,6 +3912,7 @@ async fn speech_listen(app: tauri::AppHandle, audio: String, model: String, hint
             use std::os::windows::process::CommandExt;
             cmd.creation_flags(0x0800_0000); // no console window flashing up
         }
+        own_group(&mut cmd);
         let mut child = cmd.spawn().map_err(|e| format!("The speech recogniser could not be started: {e}"))?;
         *job_pid() = Some(child.id());
         if JOB_CANCELLED.load(Ordering::SeqCst) {
@@ -3953,8 +4028,8 @@ fn bundled_helper_in(exe_dir: &Path, folder: &str, file: &str) -> Option<PathBuf
 /// An installed OpenStage Author carries its own Python and Node (the `python` and `node` folders beside the program), so nothing has to be installed first. They are used
 /// unless the author has named others with OPENSTAGE_PYTHON or OPENSTAGE_NODE. Run from the repository there are no such folders, and the ones on the PATH are used as before.
 fn use_bundled_helpers() {
-    let Some(dir) = std::env::current_exe().ok().and_then(|exe| exe.parent().map(Path::to_path_buf)) else { return };
-    for (setting, folder, file) in [("OPENSTAGE_PYTHON", "python", "python.exe"), ("OPENSTAGE_NODE", "node", "node.exe")] {
+    let Some(dir) = program_folder() else { return };
+    for (setting, folder, file) in [("OPENSTAGE_PYTHON", "python", PYTHON_PROGRAM), ("OPENSTAGE_NODE", "node", NODE_PROGRAM)] {
         if std::env::var_os(setting).is_none() {
             if let Some(path) = bundled_helper_in(&dir, folder, file) {
                 std::env::set_var(setting, path);

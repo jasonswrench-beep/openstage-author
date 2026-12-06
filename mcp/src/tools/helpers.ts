@@ -57,7 +57,7 @@ export function pythonOf(e: Environment): string {
   const named = e.env["OPENSTAGE_PYTHON"];
   if (named) return named;
   const bundled = path.join(e.root, "python", process.platform === "win32" ? "python.exe" : "bin/python3");
-  return existsSync(bundled) ? bundled : "python";
+  return existsSync(bundled) ? bundled : process.platform === "win32" ? "python" : "python3";
 }
 
 export interface RunResult {

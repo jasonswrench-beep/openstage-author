@@ -12,7 +12,8 @@ is wanted, one requirement per line, as loosely or as exactly as it should be; p
 and a package whose hash pip cannot report stops the list from being written.
 
 Used to make tools/python-requirements.txt (the tools' Python), tools/narration-python-requirements.txt (pip for the narration voice's
-Python) and tools/narration-requirements.txt (the narration voice). docs/narration-setup.md says when and how to run it again.
+Python) and tools/narration-requirements.txt (the narration voice). docs/narration-setup.md says when and how to run it again. The Mac's
+lists (the same names ending -mac.txt) are made the same way with the Mac's Pythons, on a GitHub Mac (.github/workflows/mac.yml, docs/MAC.md).
 """
 
 import argparse
@@ -78,9 +79,10 @@ def main():
     parser.add_argument("--title", action="append", default=[], help="a line for the top of the list (give it more than once for more lines)")
     a = parser.parse_args()
     packages = resolve(a.python, a.wants, a.find_links)
-    version = subprocess.run([a.python, "-c", "import platform; print(platform.python_version())"], capture_output=True, text=True).stdout.strip()
+    version, system = subprocess.run([a.python, "-c", "import platform, sys; print(platform.python_version(), sys.platform)"], capture_output=True, text=True).stdout.split()
+    where = {"win32": "64-bit Windows", "darwin": "Apple silicon Macs"}.get(system, system)
     head = [f"# {line}" for line in a.title] + [
-        f"# Locked for Python {version} on 64-bit Windows by tools/lock_python_packages.py from {Path(a.wants).name}. Do not edit by hand: change the wants and run it again.",
+        f"# Locked for Python {version} on {where} by tools/lock_python_packages.py from {Path(a.wants).name}. Do not edit by hand: change the wants and run it again.",
         "# Every line has the SHA-256 of the one file pip is to fetch for it, and pip is run with --require-hashes, so a file that differs is refused.",
     ]
     Path(a.out).write_text("\n".join(head + locked_lines(packages)) + "\n", encoding="utf-8", newline="\n")

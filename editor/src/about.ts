@@ -3,6 +3,7 @@
 // A path is shown without the Windows user name (displaypath.ts), because these lines are meant to be pasted into a message. The facts themselves keep the real paths, for the buttons that open a folder.
 
 import { withoutUserName } from "./displaypath.ts";
+import { IS_MAC } from "./platform.ts";
 
 /** What the shell says about this copy of the editor. Every field is words or a path, never empty: "not found" says so. */
 export interface AboutInfo {
@@ -63,7 +64,7 @@ export function aboutLines(a: AboutInfo): { label: string; value: string }[] {
     { label: "Settings file", value: withoutUserName(a.settings) },
     { label: "Data folder", value: withoutUserName(a.data) },
     { label: "Web view", value: a.webview },
-    { label: "Windows", value: `${a.windows} (${a.arch})` },
+    { label: IS_MAC ? "System" : "Windows", value: `${a.windows} (${a.arch})` },
   ];
 }
 

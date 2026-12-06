@@ -13,6 +13,7 @@ when something new appears that nobody has looked at. OpenStage Capture has its 
   --python <site-packages>                    also check (and list) the Python packages in that folder, as the installer's own Python has them
                                               (several folders: separate them with ; as in PATH)
   --out <folder>                              write the list and the texts there instead of into editor/ (the installer build does, so what it carries includes the Python packages)
+  --mac                                       check what the Mac version is built from instead of the Windows one (tools/build_mac.py)
 
 The one licence on the list that is not simply permissive is MPL-2.0, which applies file by file. Five crates that come with Tauri's
 web view layer use it (see MPL_OK). They are used as published, unmodified. A sixth would fail the check until someone has looked.
@@ -52,12 +53,15 @@ ALLOWED.add("PSF-2.0")
 # pip carries certifi (the list of trusted web sites' certificate makers, under MPL-2.0 file by file); it is not changed.
 PY_MPL_OK = {"certifi"}
 
-TARGET = "x86_64-pc-windows-msvc"
+# The system the program is built for: Windows, or with --mac the Mac (Apple silicon), whose program has a few crates of its own (the keychain)
+# and whose publishing tools carry esbuild's Mac program.
+MAC = "--mac" in sys.argv
+TARGET = "aarch64-apple-darwin" if MAC else "x86_64-pc-windows-msvc"
 
 # Packages the web side and the publishing tools carry (not the build tools such as TypeScript, which are not shipped).
 JS_ROOTS = [
     (ROOT / "editor", ["@tauri-apps/api", "@tauri-apps/plugin-dialog", "@tauri-apps/plugin-opener"], "the editor's web side"),
-    (ROOT / "player", ["fflate", "esbuild", "@esbuild/win32-x64"], "the publishing tools"),
+    (ROOT / "player", ["fflate", "esbuild", "@esbuild/darwin-arm64" if MAC else "@esbuild/win32-x64"], "the publishing tools"),
 ]
 
 

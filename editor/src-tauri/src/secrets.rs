@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-//! The keys an author gives for the stock libraries and the AI services, kept in Windows Credential Manager rather than in the settings file.
+//! The keys an author gives for the stock libraries and the AI services, kept in Windows Credential Manager (on a Mac, the login keychain)
+//! rather than in the settings file.
 //!
 //! The settings file never holds a key. The page never sees one either: where a key is saved, the settings the page reads carry a stand-in
 //! instead (`OPENSTAGE-SAVED-KEY-` and the service's name), and the page puts that stand-in into a request where the key would go. The editor
@@ -132,7 +133,7 @@ pub fn fill_marks(url: &str, headers: &[(String, String)], vault: &dyn Vault) ->
         if slot.host.is_none() || host.as_deref() != slot.host {
             return Err("A saved key is only ever sent to its own service, and this request goes somewhere else.".into());
         }
-        let key = vault.get(slot.id).ok_or("The saved key could not be read from Windows Credential Manager. Type it again in Settings.")?;
+        let key = vault.get(slot.id).ok_or_else(|| format!("The saved key could not be read from {STORE_NAME}. Type it again in Settings."))?;
         url = url.replace(&m, &url_safe(&key));
         for (_, v) in headers.iter_mut() {
             *v = v.replace(&m, &key);
@@ -149,8 +150,36 @@ pub fn without_query(url: &str) -> &str {
     url.split(['?', '#']).next().unwrap_or("")
 }
 
-/// Windows Credential Manager, as the current user's generic credentials named "OpenStage Author/<service>".
+/// Where saved keys are kept, in the words a message to the author uses.
+pub const STORE_NAME: &str = if cfg!(target_os = "macos") { "the Mac's keychain" } else { "Windows Credential Manager" };
+
+/// Windows Credential Manager, as the current user's generic credentials named "OpenStage Author/<service>". On a Mac, the login keychain,
+/// as generic passwords of the service "OpenStage Author" whose account is the service's name.
 pub struct CredentialManager;
+
+#[cfg(target_os = "macos")]
+mod mac_store {
+    use security_framework::passwords::{delete_generic_password, get_generic_password, set_generic_password};
+
+    const SERVICE: &str = "OpenStage Author";
+    /// errSecItemNotFound: nothing is saved under that name.
+    const NOT_FOUND: i32 = -25300;
+
+    pub fn read(id: &str) -> Option<String> {
+        get_generic_password(SERVICE, id).ok().and_then(|bytes| String::from_utf8(bytes).ok()).filter(|k| !k.is_empty())
+    }
+
+    pub fn write(id: &str, key: &str) -> Result<(), String> {
+        set_generic_password(SERVICE, id, key.as_bytes()).map_err(|e| format!("The Mac's keychain did not take the key ({e})."))
+    }
+
+    pub fn delete(id: &str) -> Result<(), String> {
+        match delete_generic_password(SERVICE, id) {
+            Err(e) if e.code() != NOT_FOUND => Err(format!("The Mac's keychain did not remove the key ({e}).")),
+            _ => Ok(()),
+        }
+    }
+}
 
 #[cfg(windows)]
 mod windows_store {
@@ -228,15 +257,27 @@ impl Vault for CredentialManager {
     fn delete(&self, id: &str) -> Result<(), String> {
         windows_store::delete(id)
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    fn get(&self, id: &str) -> Option<String> {
+        mac_store::read(id)
+    }
+    #[cfg(target_os = "macos")]
+    fn set(&self, id: &str, key: &str) -> Result<(), String> {
+        mac_store::write(id, key)
+    }
+    #[cfg(target_os = "macos")]
+    fn delete(&self, id: &str) -> Result<(), String> {
+        mac_store::delete(id)
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
     fn get(&self, _id: &str) -> Option<String> {
         None
     }
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, target_os = "macos")))]
     fn set(&self, _id: &str, _key: &str) -> Result<(), String> {
-        Err("Keys can only be kept on Windows.".into())
+        Err("Keys can only be kept on Windows and on a Mac.".into())
     }
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, target_os = "macos")))]
     fn delete(&self, _id: &str) -> Result<(), String> {
         Ok(())
     }
@@ -337,7 +378,7 @@ pub mod tests {
             assert!(fill_marks(url, &headers, &v).is_err(), "{url} {headers:?}");
         }
         let missing = Memory::default();
-        assert!(fill_marks("https://pixabay.com/api/?key=OPENSTAGE-SAVED-KEY-PIXABAY", &[], &missing).unwrap_err().contains("Credential Manager"));
+        assert!(fill_marks("https://pixabay.com/api/?key=OPENSTAGE-SAVED-KEY-PIXABAY", &[], &missing).unwrap_err().contains(STORE_NAME));
         let (plain, _) = fill_marks("https://pixabay.com/get/x.jpg", &[], &v).unwrap();
         assert_eq!(plain, "https://pixabay.com/get/x.jpg", "a request without a stand-in is left alone");
     }

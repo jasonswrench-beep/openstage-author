@@ -28,10 +28,13 @@ const MAX_WIDTH = 1920;
 export function findCapture(env: NodeJS.ProcessEnv, root: string): string | null {
   const named = env["OPENSTAGE_CAPTURE"];
   if (named) return existsSync(named) ? named : null;
+  const name = process.platform === "win32" ? "openstage-capture.exe" : "openstage-capture";
   const candidates = [
-    path.join(root, "openstage-capture.exe"),
-    path.join(root, "capture", "target", "release", "openstage-capture.exe"),
-    path.join(root, "capture", "target", "debug", "openstage-capture.exe"),
+    path.join(root, name),
+    // In the Mac app the player is in Contents/Resources and the exporter beside the editor's own program, in Contents/MacOS.
+    path.join(root, "..", "MacOS", name),
+    path.join(root, "capture", "target", "release", name),
+    path.join(root, "capture", "target", "debug", name),
   ];
   return candidates.find((c) => existsSync(c)) ?? null;
 }
@@ -106,9 +109,9 @@ export async function makeVideo(o: VideoOptions): Promise<VideoResult> {
   const say = o.say ?? (() => undefined);
   const motion = o.motion ?? true;
   const fps = o.fps ?? 30;
-  if (process.platform !== "win32") throw new Error("Making a video works on Windows only for now, because the video is made with Windows' own video tools.");
+  if (process.platform !== "win32" && process.platform !== "darwin") throw new Error("Making a video works on Windows and on a Mac only, because the video is made with the system's own video tools.");
   const capture = findCapture(env, o.root);
-  if (!capture) throw new Error("The video exporter (openstage-capture.exe) was not found. Put it in the same folder as the editor, or set OPENSTAGE_CAPTURE to its full path.");
+  if (!capture) throw new Error("The video exporter (openstage-capture) was not found. Put it in the same folder as the editor, or set OPENSTAGE_CAPTURE to its full path.");
   const browser = findBrowser(env);
   if (!browser) throw new Error("A browser to take the pictures with was not found. The video is made with Microsoft Edge or Google Chrome: install one, or set OPENSTAGE_BROWSER to its full path.");
 

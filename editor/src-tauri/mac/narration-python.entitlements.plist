@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!-- The narration voice's Python is signed with these (tools/build_mac.py). The voice (Kokoro, with PyTorch, NumPy and spaCy) is installed
+     after the app, by pip, into the editor's own folder: its compiled libraries are signed by their makers, not by this app's team, and the
+     hardened runtime loads them only with library validation off. Some of them (cffi, which soundfile uses) also make small pieces of code
+     as they run. The course tools' Python needs neither: everything it loads came signed inside the app. -->
+<plist version="1.0">
+<dict>
+	<key>com.apple.security.cs.disable-library-validation</key>
+	<true/>
+	<key>com.apple.security.cs.allow-unsigned-executable-memory</key>
+	<true/>
+</dict>
+</plist>

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!-- Added to the app's own Info.plist by the Mac build (tools/build_mac.py): the words the Mac shows when OpenScreen, the recorder, asks to
+     use the microphone and the camera. -->
+<plist version="1.0">
+<dict>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>OpenStage Author records your voice when you choose a microphone for a screen recording.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>OpenStage Author records your camera when you turn the camera on for a screen recording.</string>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.education</string>
+</dict>
+</plist>

@@ -13,6 +13,7 @@ import { updateSettings } from "./aidialog.ts";
 import type { Model } from "./model.ts";
 import { SAVED_KEY_HIDDEN, isSavedKey } from "./savedkeys.ts";
 import { clock, creditFor, KEYED, KINDS, LINK_SOURCES, nameFor, parseSettings, searchStock, SOURCES, sourceById, sourcesFor, trackDownload, type KeyedProvider, type MediaKind, type Provider, type Settings, type StockHit } from "./stock.ts";
+import { KEY_STORE } from "./platform.ts";
 
 export interface AssetsContext {
   model: Model;
@@ -531,7 +532,7 @@ export function openAssets(ctx: AssetsContext): Promise<void> {
       h("p", { text: `To search a library from here you need that library's own free key. Each has a page where you sign up and copy it: ${SOURCES.map((x) => x.name).join(", ")}.` }),
       ...keyFields.map((k) => k.row),
       h("div", { class: "btn-row" }, save),
-      h("p", { class: "note", text: "The keys are kept on this computer only, in Windows Credential Manager, not in OpenStage's settings file. They are never saved in a project, so they are not shared when you share one." }),
+      h("p", { class: "note", text: `The keys are kept on this computer only, in ${KEY_STORE}, not in OpenStage's settings file. They are never saved in a project, so they are not shared when you share one.` }),
     );
 
     // ================================================================ the dialog

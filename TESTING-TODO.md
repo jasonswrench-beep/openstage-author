@@ -2,6 +2,31 @@
 
 Things that only a person can check, kept as work goes on. Everything else is tested by the suites and by trying the real tools here. Tick a line when you have done it, and write what you saw under it if it was not right.
 
+## The Mac version (started 2026-12-06)
+
+OpenStage Author is being built for Apple silicon Macs (`docs/MAC.md`). GitHub's Mac builds it and runs its tests, and the signed test build is
+checked by Apple's notary service, but nobody has opened it on a Mac. Get the test build from the "Mac app" run (Actions, the newest signed run,
+the `.dmg` at the bottom of its page), open the `.dmg` and drag OpenStage Author to Applications.
+
+- [ ] **It opens.** Double-click it in Applications. The Mac should open it without a warning about an unknown developer. Help, About should
+  show macOS and its version, and the recorder, the speech recogniser, Python and Node inside the app.
+- [ ] **A course checks, publishes and previews.** Open an example, run the checker, Preview, and Publish to SCORM 1.2. All of these use the
+  Python and Node inside the app.
+- [ ] **Saved keys.** Save a stock-library key in Settings, close the editor, open it again: the key should still work. Keychain Access should
+  list it under "OpenStage Author". The Mac may ask once whether OpenStage Author may use the keychain.
+- [ ] **The narration voice installs and speaks.** Narration, Install the voice. It downloads about 1 GB; then Make audio on one slide.
+- [ ] **Captions from a recorded voice.** Write captions on a video: download base.en when asked. It should land in
+  `/Users/Shared/Voice Models/speech` and the captions should come out.
+- [ ] **OpenScreen records.** Record the screen for ten seconds with the microphone. The Mac asks to allow screen recording (System Settings,
+  Privacy and Security, Screen and System Audio Recording) and the microphone; after allowing, the recording should play in the editor.
+  The core's `TESTING-TODO.md` has the rest of the recorder's Mac checks.
+- [ ] **Step capture.** Record steps by clicking: the Mac asks for Accessibility; the steps should name what was clicked.
+- [ ] **A course as a video.** With Chrome or Edge installed, Publish with MP4 ticked: the MP4 should play in QuickTime Player.
+- [ ] **Cancel stops it.** Start a publish of a big course and press Cancel: it should stop at once, and Activity Monitor should show no Node,
+  Python or browser left running.
+- [ ] **With VoiceOver.** Turn on VoiceOver (Command+F5) and go through the menus, a dialog and the slide list. Nothing has been tried with
+  VoiceOver yet. The menus still say Ctrl; Command works wherever Ctrl does.
+
 ## The release gate, and what this round built (2026-11-16)
 
 **The release gate (development list item 1) is three things that only a person can do, in this order.** Everything that can be done without a person has been done: the player's and the

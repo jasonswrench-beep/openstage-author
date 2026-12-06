@@ -109,6 +109,7 @@ pub fn start(
         use std::os::windows::process::CommandExt;
         cmd.creation_flags(0x0800_0000); // no console window flashing up
     }
+    crate::own_group(&mut cmd);
     let mut child = match cmd.spawn() {
         Ok(c) => c,
         Err(e) => {

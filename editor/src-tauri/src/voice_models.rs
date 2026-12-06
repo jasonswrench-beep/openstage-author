@@ -11,6 +11,11 @@
 //! Other accounts may read what is in it. A folder that fails the test, made first by someone else, is never used: the editor keeps its
 //! models in its own folder instead, as it did before.
 //!
+//! **On a Mac** the folder is `/Users/Shared/Voice Models` (the owner's decision of 2026-12-05). The same trust rule holds there: a folder or a
+//! file is used only while this person (or the system, root) owns it and no one else may change it (no write permission for the group or for
+//! others). The folder is made that way (0755, each file 0644), so other accounts may read the models but not add to them. A folder another
+//! account made first is never used, as on Windows.
+//!
 //! Only plain data is kept here (Whisper's model files). The narration engine is not: it is Python code and a PyTorch model, which runs code
 //! when it is loaded, so it stays in the editor's own folder for this person alone (engine.rs).
 
@@ -26,8 +31,8 @@ pub const SPEECH: &str = "speech";
 pub fn folder(kind: &str, make: bool) -> Option<PathBuf> {
     let root = os::program_data()?.join(FOLDER);
     let root = usable(&root, make, os::make_locked_folder)?;
-    // A subfolder made inside the locked folder takes its permissions from it.
-    usable(&root.join(kind), make, |p| std::fs::create_dir(p).map_err(|e| e.to_string()))
+    // On Windows a subfolder made inside the locked folder takes its permissions from it; on a Mac it is made the same way as the folder.
+    usable(&root.join(kind), make, os::make_sub_folder)
 }
 
 /// A folder that is there as a plain folder (not a link) and kept, or that `make` made and is then kept.
@@ -99,6 +104,11 @@ mod os {
             CloseHandle(token);
             ok.then_some(buffer)
         }
+    }
+
+    /// A folder inside the locked folder, which takes its permissions from it.
+    pub fn make_sub_folder(path: &Path) -> Result<(), String> {
+        std::fs::create_dir(path).map_err(|e| e.to_string())
     }
 
     /// Makes the folder with its permissions set as it is made: full control for this person, SYSTEM and the Administrators, read and run for
@@ -192,7 +202,35 @@ mod os {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+mod os {
+    use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
+    use std::path::{Path, PathBuf};
+
+    /// The folder every account on a Mac may use.
+    pub fn program_data() -> Option<PathBuf> {
+        Some(PathBuf::from("/Users/Shared"))
+    }
+    pub fn is_reparse_point(meta: &std::fs::Metadata) -> bool {
+        meta.file_type().is_symlink()
+    }
+    /// Made for this person alone to change (0755), whatever the umask would have given; it fails if it is already there.
+    pub fn make_locked_folder(path: &Path) -> Result<(), String> {
+        std::fs::DirBuilder::new().mode(0o755).create(path).map_err(|e| e.to_string())?;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).map_err(|e| e.to_string())
+    }
+    pub fn make_sub_folder(path: &Path) -> Result<(), String> {
+        make_locked_folder(path)
+    }
+    /// Owned by this person or by root, and not writable by the group or by others. Links are not followed.
+    pub fn kept_to_me_or_system(path: &Path) -> bool {
+        // SAFETY: geteuid has no preconditions and cannot fail.
+        let me = unsafe { libc::geteuid() };
+        std::fs::symlink_metadata(path).is_ok_and(|m| (m.uid() == me || m.uid() == 0) && m.mode() & 0o022 == 0)
+    }
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 mod os {
     use std::path::{Path, PathBuf};
     pub fn program_data() -> Option<PathBuf> {
@@ -206,6 +244,9 @@ mod os {
     }
     pub fn kept_to_me_or_system(_path: &Path) -> bool {
         false
+    }
+    pub fn make_sub_folder(_path: &Path) -> Result<(), String> {
+        Err("only on Windows and on a Mac".into())
     }
 }
 
@@ -259,5 +300,39 @@ mod tests {
     fn program_data_comes_from_windows() {
         let p = os::program_data().expect("Windows names it");
         assert!(p.is_absolute() && p.is_dir(), "{}", p.display());
+    }
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod mac_tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    fn scratch(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("voice-models-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn a_folder_it_makes_is_kept_and_one_others_can_add_to_is_not() {
+        let dir = scratch("mac");
+        let root = usable(&dir.join(FOLDER), true, os::make_locked_folder).expect("made and kept");
+        let speech = usable(&root.join(SPEECH), true, os::make_sub_folder).expect("its subfolder is kept too");
+        let model = speech.join("ggml-base.en.bin");
+        std::fs::write(&model, b"model").unwrap();
+        std::fs::set_permissions(&model, std::fs::Permissions::from_mode(0o644)).unwrap();
+        assert!(trusted_file(&model));
+        std::fs::set_permissions(&model, std::fs::Permissions::from_mode(0o666)).unwrap();
+        assert!(!trusted_file(&model), "a file anyone may change is not used");
+        std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o777)).unwrap();
+        assert_eq!(usable(&root, false, os::make_locked_folder), None, "a folder anyone may add to is not used");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_shared_folder_is_in_users_shared() {
+        assert_eq!(os::program_data(), Some(PathBuf::from("/Users/Shared")));
     }
 }

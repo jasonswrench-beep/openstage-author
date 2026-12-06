@@ -20,8 +20,8 @@ const examples = path.join(repo, "examples");
 const havePython = Boolean(process.env["OPENSTAGE_PYTHON"]);
 const capture = findCapture(process.env, repo);
 const browser = findBrowser();
-const canMakeVideo = process.platform === "win32" && havePython && capture !== null && browser !== null;
-const why = canMakeVideo ? false : "needs Windows, Python, the video exporter and Edge or Chrome";
+const canMakeVideo = (process.platform === "win32" || process.platform === "darwin") && havePython && capture !== null && browser !== null;
+const why = canMakeVideo ? false : "needs Windows or a Mac, Python, the video exporter and Edge or Chrome";
 
 interface Video { file: string; captions: string | null; seconds: number; slides: number; pictures: number; notes: string[] }
 interface Result { ok: boolean; zip: string | null; zips: Record<string, string>; review: string | null; video: Video | null; videoError?: string | null; slides?: number }
@@ -53,12 +53,27 @@ test("the exporter is found where OPENSTAGE_CAPTURE says, or beside the program,
     writeFileSync(named, "x");
     assert.equal(findCapture({ OPENSTAGE_CAPTURE: named }, root), named);
     assert.equal(findCapture({ OPENSTAGE_CAPTURE: path.join(root, "missing.exe") }, root), null, "a name that is wrong is not quietly replaced by another program");
+    const name = process.platform === "win32" ? "openstage-capture.exe" : "openstage-capture";
     const build = path.join(root, "capture", "target", "release");
     mkdirSync(build, { recursive: true });
-    writeFileSync(path.join(build, "openstage-capture.exe"), "x");
-    assert.equal(findCapture({}, root), path.join(build, "openstage-capture.exe"));
-    writeFileSync(path.join(root, "openstage-capture.exe"), "x");
-    assert.equal(findCapture({}, root), path.join(root, "openstage-capture.exe"), "the one beside the program comes first");
+    writeFileSync(path.join(build, name), "x");
+    assert.equal(findCapture({}, root), path.join(build, name));
+    // In a Mac app: the player in Contents/Resources, the exporter in Contents/MacOS.
+    const macos = path.join(root, "..", "MacOS");
+    if (!existsSync(macos)) {
+      const app = scratch();
+      try {
+        const resources = path.join(app, "Resources");
+        mkdirSync(path.join(app, "MacOS"), { recursive: true });
+        mkdirSync(resources);
+        writeFileSync(path.join(app, "MacOS", name), "x");
+        assert.equal(findCapture({}, resources), path.join(resources, "..", "MacOS", name));
+      } finally {
+        rmSync(app, { recursive: true, force: true });
+      }
+    }
+    writeFileSync(path.join(root, name), "x");
+    assert.equal(findCapture({}, root), path.join(root, name), "the one beside the program comes first");
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
@@ -67,6 +82,20 @@ test("the exporter is found where OPENSTAGE_CAPTURE says, or beside the program,
 test("the browser is the one OPENSTAGE_BROWSER names, and a name that is wrong finds none", () => {
   assert.equal(findBrowser({ OPENSTAGE_BROWSER: process.execPath }), process.execPath);
   assert.equal(findBrowser({ OPENSTAGE_BROWSER: path.join(os.tmpdir(), "no-such-browser.exe") }), null);
+});
+
+test("on a Mac the browser is looked for in the person's own Applications folder too", () => {
+  const home = scratch();
+  try {
+    const chrome = path.join(home, "Applications", "Google Chrome.app", "Contents", "MacOS", "Google Chrome");
+    mkdirSync(path.dirname(chrome), { recursive: true });
+    writeFileSync(chrome, "x");
+    const found = findBrowser({}, "darwin", home);
+    // A Mac that has Edge or Chrome in /Applications finds that one first; any other computer finds the one in the person's folder.
+    assert.ok(found === chrome || (found !== null && found.startsWith("/Applications/")), String(found));
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
 });
 
 test("a bad size or time for the video stops the tool before anything is made", { skip: !havePython }, () => {

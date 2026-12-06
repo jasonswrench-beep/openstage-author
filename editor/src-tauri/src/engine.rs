@@ -19,6 +19,8 @@ pub const MARKER: &str = "engine.json";
 pub const LOG: &str = "install-log.txt";
 /// The voice model, from its publisher on Hugging Face (Apache-2.0). Which commit of it, and the hash of every file, are in tools/kokoro-model.json.
 pub const MODEL_REPO: &str = "hexgrad/Kokoro-82M";
+/// What separates the folders in PYTHONPATH: `;` on Windows, `:` elsewhere.
+const PATH_SEPARATOR: char = if cfg!(windows) { ';' } else { ':' };
 /// The folder beside the program that holds the voice's own Python.
 pub const PYTHON_FOLDER: &str = "python-narration";
 /// Which kind of engine a marker describes. 2 (2026-11-13): the voice's own Python 3.12, every package checked against its hash, the model fixed and
@@ -99,7 +101,7 @@ pub fn marker_json(when: &str, requirements: &str) -> String {
 pub fn environment(layout: &Layout, existing_pythonpath: Option<&str>) -> Vec<(String, String)> {
     let site = layout.site.to_string_lossy().into_owned();
     let pythonpath = match existing_pythonpath {
-        Some(old) if !old.trim().is_empty() => format!("{site};{old}"),
+        Some(old) if !old.trim().is_empty() => format!("{site}{PATH_SEPARATOR}{old}"),
         _ => site,
     };
     vec![
@@ -119,6 +121,8 @@ pub fn install_environment(layout: &Layout, existing_pythonpath: Option<&str>) -
     let mut env = environment(layout, existing_pythonpath);
     env.push(("TEMP".into(), layout.tmp.to_string_lossy().into_owned()));
     env.push(("TMP".into(), layout.tmp.to_string_lossy().into_owned()));
+    // A Mac (and pip on it) reads TMPDIR.
+    env.push(("TMPDIR".into(), layout.tmp.to_string_lossy().into_owned()));
     env
 }
 
@@ -293,7 +297,7 @@ mod tests {
         assert_eq!(env["HF_HUB_OFFLINE"], "1", "at work it never looks online for a newer model");
         assert_eq!(env["PYTHONNOUSERSITE"], "1", "nor in the author's own Python packages");
         let kept: std::collections::HashMap<_, _> = environment(&layout, Some("C:/mine")).into_iter().collect();
-        assert!(kept["PYTHONPATH"].ends_with(";C:/mine") && kept["PYTHONPATH"].starts_with(&*layout.site.to_string_lossy()), "{}", kept["PYTHONPATH"]);
+        assert!(kept["PYTHONPATH"].ends_with(&format!("{PATH_SEPARATOR}C:/mine")) && kept["PYTHONPATH"].starts_with(&*layout.site.to_string_lossy()), "{}", kept["PYTHONPATH"]);
         let blank: std::collections::HashMap<_, _> = environment(&layout, Some("  ")).into_iter().collect();
         assert_eq!(blank["PYTHONPATH"], layout.site.to_string_lossy());
         assert!(!env.contains_key("TEMP"), "the engine at work uses the computer's temporary folder as any program does");

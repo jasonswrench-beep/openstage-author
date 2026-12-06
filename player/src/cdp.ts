@@ -7,10 +7,20 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-/** Where a browser to take the pictures is: OPENSTAGE_BROWSER if it is set, otherwise Edge, then Chrome, in their usual places. Null if none. */
-export function findBrowser(env: NodeJS.ProcessEnv = process.env): string | null {
+/** Where a browser to take the pictures is: OPENSTAGE_BROWSER if it is set, otherwise Edge, then Chrome, in their usual places. Null if none.
+ * On a Mac the usual places are the Applications folder and the person's own one (~/Applications). */
+export function findBrowser(env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform, home: string = os.homedir()): string | null {
   const named = env["OPENSTAGE_BROWSER"];
   if (named) return existsSync(named) ? named : null;
+  if (platform === "darwin") {
+    for (const app of ["Microsoft Edge", "Google Chrome", "Chromium"]) {
+      for (const folder of ["/Applications", path.join(home, "Applications")]) {
+        const candidate = path.join(folder, `${app}.app`, "Contents", "MacOS", app);
+        if (existsSync(candidate)) return candidate;
+      }
+    }
+    return null;
+  }
   const roots = [env["ProgramFiles(x86)"], env["ProgramFiles"], env["LOCALAPPDATA"]].filter((r): r is string => Boolean(r));
   for (const rel of [["Microsoft", "Edge", "Application", "msedge.exe"], ["Google", "Chrome", "Application", "chrome.exe"]]) {
     for (const root of roots) {
@@ -159,7 +169,8 @@ export class Browser {
         "--hide-scrollbars", "--mute-audio", "--force-color-profile=srgb", "--allow-file-access-from-files", "--disable-features=Translate,MediaRouter",
         "about:blank",
       ],
-      { stdio: "ignore", windowsHide: true },
+      // Elsewhere than Windows the browser gets a process group of its own, so stopping it stops its helper programs too (stop below).
+      { stdio: "ignore", windowsHide: true, detached: process.platform !== "win32" },
     );
     const exited = new Promise<never>((_, reject) => child.once("exit", (code) => reject(new Error(`The browser stopped before it could be used (code ${code}).`))));
     // Ending on purpose, later, is not a failure that anyone is waiting for.
@@ -198,7 +209,13 @@ export class Browser {
   private static stop(child: ChildProcess): void {
     if (child.pid === undefined || child.exitCode !== null) return;
     if (process.platform === "win32") spawnSync("taskkill", ["/PID", String(child.pid), "/T", "/F"], { windowsHide: true, stdio: "ignore" });
-    else child.kill("SIGKILL");
+    else {
+      try {
+        process.kill(-child.pid, "SIGKILL");
+      } catch {
+        child.kill("SIGKILL");
+      }
+    }
   }
 
   private kill(): void {

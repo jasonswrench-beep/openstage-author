@@ -136,6 +136,12 @@ pub fn download(folder: &Path, spec: &ModelSpec, url: &str, cancel: &AtomicBool,
     let result = (|| {
         let mut reader = response.into_reader();
         let mut file = fs::File::create(&part).map_err(|e| format!("Could not save the model: {e}"))?;
+        // On a Mac, readable by every account and changeable only by this one, whatever the umask: the shared folder's rule (voice_models.rs).
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = file.set_permissions(fs::Permissions::from_mode(0o644));
+        }
         let mut hasher = Sha256::new();
         let mut buf = vec![0u8; 256 * 1024];
         let mut done: u64 = 0;
