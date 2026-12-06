@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { UNKNOWN_ABOUT, aboutLines, aboutText, parseAbout } from "./about.ts";
+import { IS_MAC } from "./platform.ts";
 
 const FULL = {
   version: "0.1.0", installed: true, program: "C:/Users/x/AppData/Local/Programs/OpenStage Author/openstage-editor.exe", guidesFile: "C:/Users/x/AppData/Local/Programs/OpenStage Author/docs/narration-setup.md",
@@ -28,7 +29,7 @@ test("anything missing, damaged or of the wrong kind is unknown, never blank or 
 
 test("the lines are labelled and say plainly what kind of copy this is", () => {
   const lines = aboutLines(parseAbout(JSON.stringify(FULL)));
-  assert.deepEqual(lines.map((l) => l.label), ["Version", "Kind of copy", "Program", "Python", "Node", "Screen recorder", "Speech recogniser", "Narration voice", "Settings file", "Data folder", "Web view", "Windows"]);
+  assert.deepEqual(lines.map((l) => l.label), ["Version", "Kind of copy", "Program", "Python", "Node", "Screen recorder", "Speech recogniser", "Narration voice", "Settings file", "Data folder", "Web view", IS_MAC ? "System" : "Windows"]);
   assert.equal(lines[1]?.value, "Installed (it has its own Python and Node)");
   assert.equal(lines[11]?.value, "Microsoft Windows [Version 10.0.26200.1] (x86_64)");
   assert.match(aboutLines({ ...UNKNOWN_ABOUT })[1]?.value ?? "", /^Run from the source folder/);
