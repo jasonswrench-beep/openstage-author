@@ -33,7 +33,9 @@ test("a path inside the folder is given back in full, and the folder itself is a
 test("a path that leaves the folder by .., by a full path or by another drive is refused, and the words say it was not touched", () => {
   const { root, outside, jail } = scratch();
   try {
-    for (const bad of ["../secret/private.txt", "..", "a/../../secret", outside, path.join(outside, "private.txt"), "C:\\Windows\\win.ini", "\\\\server\\share\\x", "/etc/passwd"]) {
+    // Another drive and a network share are ways out on Windows only; elsewhere those are plain (odd) names inside the folder.
+    const windowsOnly = process.platform === "win32" ? ["C:\\Windows\\win.ini", "\\\\server\\share\\x"] : [];
+    for (const bad of ["../secret/private.txt", "..", "a/../../secret", outside, path.join(outside, "private.txt"), ...windowsOnly, "/etc/passwd"]) {
       assert.throws(() => jail.resolve(bad), (e: unknown) => e instanceof ToolError && /outside the folder an assistant may use.*not touched/.test(e.message), bad);
     }
     assert.throws(() => jail.resolve(""), /not a path/);

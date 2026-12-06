@@ -3,7 +3,7 @@
 // is set, like the other tests that need it.
 
 import assert from "node:assert/strict";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -341,7 +341,10 @@ test("narration is written, listed with its voice and whether audio is made, cha
   }
 });
 
-test("a narration made before is seen as made: audio in the project's cache is found by the narration's hash", async () => {
+// The example's audio is made on this computer and is not kept in the repository (.cache is ignored), so a fresh copy has none to find.
+const lessonAudio = existsSync(path.join(REPO, "examples", "lms-test-lesson.osproj", ".cache")) ? false : "the example has no audio made yet";
+
+test("a narration made before is seen as made: audio in the project's cache is found by the narration's hash", { skip: lessonAudio }, async () => {
   const w = world();
   try {
     cpSync(path.join(REPO, "examples", "lms-test-lesson.osproj"), path.join(w.folder, "Lesson.osproj"), { recursive: true });
@@ -587,7 +590,8 @@ test("publishing makes the packages in Published courses, refuses a course with 
     assert.ok(existsSync(path.join(out, "Course-scorm12.zip")));
     assert.ok(existsSync(path.join(out, "Course-review.docx")));
     assert.ok(existsSync(path.join(out, "Course", "index.html")));
-    assert.ok(r.data.files.every((f: string) => f.startsWith(w.folder)), "everything is inside the folder");
+    // The paths given back are where the files really are (the test's folder may be reached through a link, as on a Mac).
+    assert.ok(r.data.files.every((f: string) => f.startsWith(realpathSync(w.folder))), "everything is inside the folder");
     // A picture with no alt text is a warning: the course still publishes.
     writeFileSync(path.join(w.folder, "p.png"), png(100, 100));
     await w.call("add_picture", { slide: 1, file: "p.png" });
@@ -638,7 +642,7 @@ test("the Word copy is made inside the folder", { skip: !havePython }, async () 
   try {
     const r = await w.call("export_review_document");
     assert.ok(r.ok, r.text);
-    assert.equal(r.data.file, path.join(w.folder, "Published courses", "Course-review.docx"));
+    assert.equal(r.data.file, path.join(realpathSync(w.folder), "Published courses", "Course-review.docx"));
     assert.ok(readFileSync(r.data.file).subarray(0, 2).toString() === "PK", "a Word file is a zip");
   } finally {
     w.done();
@@ -650,7 +654,7 @@ test("a translation file is made, and the translated course comes back as a new 
   try {
     const made = await w.call("export_translation", { language: "fr-FR", pseudo: true });
     assert.ok(made.ok, made.text);
-    assert.equal(made.data.file, path.join(w.folder, "Translations", "Course-fr-FR.xlf"));
+    assert.equal(made.data.file, path.join(realpathSync(w.folder), "Translations", "Course-fr-FR.xlf"));
     assert.match((await w.call("export_translation", { language: "French" })).text, /not a language code/);
     const back = await w.call("import_translation", { file: "Translations/Course-fr-FR.xlf", language: "fr-FR" });
     assert.ok(back.ok, back.text);

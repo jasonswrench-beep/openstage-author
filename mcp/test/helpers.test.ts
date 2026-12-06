@@ -38,7 +38,7 @@ test("the Python is the one named, or the one that comes with the program, or th
   try {
     assert.equal(pythonOf({ root: withIt.root, env: { OPENSTAGE_PYTHON: "C:\\mine\\python.exe" } }), "C:\\mine\\python.exe", "a named one wins");
     assert.equal(pythonOf({ root: withIt.root, env: {} }), withIt.python);
-    assert.equal(pythonOf({ root: without.root, env: {} }), "python");
+    assert.equal(pythonOf({ root: without.root, env: {} }), process.platform === "win32" ? "python" : "python3");
   } finally {
     rmSync(withIt.root, { recursive: true, force: true });
     rmSync(without.root, { recursive: true, force: true });

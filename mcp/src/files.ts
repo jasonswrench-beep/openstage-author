@@ -37,9 +37,15 @@ export class Jail {
   /** The full path of something inside the folder: given relative to it, or in full. Throws a sentence for anything that is not inside it. */
   resolve(given: string): string {
     if (given.trim() === "" || given.includes("\0")) throw new ToolError("That is not a path.");
-    const abs = path.resolve(this.root, given);
+    let abs = path.resolve(this.root, given);
     const outside = `${given} is outside the folder an assistant may use (${this.root}), so it was not touched.`;
-    if (!within(abs, this.root)) throw new ToolError(outside);
+    if (!within(abs, this.root)) {
+      // A full path that reaches the folder through a link (on a Mac /var is a link to /private/var, and the folder itself may be one) is
+      // judged by where it really leads, and given back that way.
+      const real = realOf(abs);
+      if (real === null || !within(real, this.root)) throw new ToolError(outside);
+      abs = real;
+    }
     const below = path.relative(this.root, abs).split(path.sep).filter(Boolean);
     if (WINDOWS && below.some((part) => part.includes(":") || DEVICE.test(part) || /[. ]$/.test(part))) throw new ToolError(`${given} is not a name that can be used here.`);
     // A link inside the folder that leads out of it: look at where the nearest part that exists really is.
@@ -61,6 +67,19 @@ export class Jail {
     }
     return this.resolve(`${clean}.osproj`);
   }
+}
+
+/** Where a path really leads: the part of it that exists, with its links followed, and the rest added on. Null if nothing of it exists. */
+function realOf(abs: string): string | null {
+  const rest: string[] = [];
+  let at = abs;
+  while (!existsSync(at)) {
+    const up = path.dirname(at);
+    if (up === at) return null;
+    rest.unshift(path.basename(at));
+    at = up;
+  }
+  return path.join(realpathSync(at), ...rest);
 }
 
 /** The projects in the folder: each folder that has a project.json, by name without .osproj. */
