@@ -46,6 +46,13 @@ This repository's `.gitattributes` gives `.bat`, `.cmd` and `.ps1` files Windows
 
 The CI file `capture/ci/capture.yml` is copied but switched off: it sits in `capture/ci/`, not in `.github/workflows/`, so GitHub does not run it.
 
+## Since the import: the core's capture code (2026-12-06)
+
+The capture code now lives in `jasonswrench-beep/openstage-core`, and a change to it is made there first. On 2026-12-06 `capture/` was made
+equal to the core's tag `capture-v0.2.0` (core commit `ff02d63`), which adds the Mac side (Apple silicon) and a recovery fix, and
+`docs/capture/capture-project-format.md` to the core's copy. The one line that differs is `repository` in `capture/Cargo.toml`, which names
+this repository. The table below is the record of the first import and is not kept up to date.
+
 ## Files
 
 SHA-256 of each file as it is now in this repository.

@@ -8,7 +8,7 @@
 //! and killing the program is the command line's job.
 
 use crate::sound::{SoundPlan, MIC_FILE, SYSTEM_FILE};
-use crate::{check, Check, VideoPlatform, SCREEN_FILE};
+use crate::{check, Check, VideoPlatform, OS, SCREEN_FILE};
 use openstage_capture_project::{read_take, recover_project, take_dir, wav_info, TakeState};
 use std::path::Path;
 
@@ -92,7 +92,7 @@ pub fn run_recorder_crash_report(
                 "crash-video",
                 true,
                 format!(
-                    "Windows reads {} pictures ({:.1} seconds) from the repaired video.",
+                    "{OS} reads {} pictures ({:.1} seconds) from the repaired video.",
                     info.frames,
                     seconds(info.duration_ms)
                 ),
@@ -100,7 +100,7 @@ pub fn run_recorder_crash_report(
             lengths.push(("the video", info.duration_ms));
         }
         Ok(_) => say(check("crash-video", false, "The repaired video opens but holds no pictures.")),
-        Err(e) => say(check("crash-video", false, format!("Windows cannot read the repaired video: {e}"))),
+        Err(e) => say(check("crash-video", false, format!("{OS} cannot read the repaired video: {e}"))),
     }
     if !plan.is_empty() {
         if let Ok(info) = &inspection {

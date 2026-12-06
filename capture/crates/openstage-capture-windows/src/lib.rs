@@ -9,6 +9,9 @@
 //! This crate does not record to a capture project yet. [`run_screen_test`] only proves that
 //! pictures arrive, how steadily, and that they show the screen.
 
+/// The name of the system, for messages that say which system did something.
+pub(crate) const OS: &str = if cfg!(windows) { "Windows" } else { "macOS" };
+
 mod audio;
 mod balance;
 mod bmp;
@@ -21,6 +24,26 @@ mod echo;
 mod export;
 mod hide;
 mod interactions;
+#[cfg(target_os = "macos")]
+mod mac;
+#[cfg(target_os = "macos")]
+mod mac_audio;
+#[cfg(target_os = "macos")]
+mod mac_camera;
+#[cfg(target_os = "macos")]
+mod mac_cues;
+#[cfg(target_os = "macos")]
+mod mac_interactions;
+#[cfg(target_os = "macos")]
+mod mac_pick_window;
+#[cfg(target_os = "macos")]
+mod mac_pictures;
+#[cfg(target_os = "macos")]
+mod mac_setup;
+#[cfg(target_os = "macos")]
+mod mac_text;
+#[cfg(target_os = "macos")]
+mod mac_video;
 mod make_edit;
 mod pick;
 mod pick_window;
@@ -53,6 +76,8 @@ mod win_layered;
 #[cfg(windows)]
 mod win_outline;
 #[cfg(windows)]
+mod win_pick_window;
+#[cfg(windows)]
 mod win_pictures;
 #[cfg(windows)]
 mod win_region;
@@ -62,8 +87,6 @@ mod win_setup;
 mod win_text;
 #[cfg(windows)]
 mod win_video;
-#[cfg(windows)]
-mod win_pick_window;
 #[cfg(windows)]
 mod win_windows;
 mod window;
@@ -100,27 +123,39 @@ pub fn system_interaction_platform() -> Box<dyn InteractionPlatform> {
     {
         Box::new(crate::win_interactions::WindowsInteractions::new())
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    {
+        Box::new(crate::mac_interactions::MacInteractions)
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
     {
         Box::new(NoInteractions)
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 struct NoInteractions;
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 impl InteractionPlatform for NoInteractions {
     fn start(&self, _: &InteractionSetup, _: SharedTimeline) -> Result<Box<dyn InteractionSource>, String> {
         Err("Noting the mouse and keyboard only works on Windows.".to_string())
     }
 }
 
+pub use hide::{
+    cover, matches_any, parse_words, HideProvider, HideRect, HidingSource, HIDE_COLOUR, MAX_WORDS, MAX_WORD_LEN,
+};
+#[cfg(target_os = "macos")]
+pub use mac_pictures::MacPictures;
+#[cfg(target_os = "macos")]
+pub use mac_text::MacText;
 pub use make_edit::{edit_from_take, EditOptions};
 pub use openstage_capture_project::fmp4::{repair_file, scan_file, Mp4Scan, Repair, TopBox};
 pub use pick::{region_numbers, run_pick_region, run_pick_region_with, PickRegionOptions};
-pub use pick_window::{run_pick_window, run_pick_window_with, PickWindowOptions, WindowPick, DEFAULT_WAIT as PICK_WINDOW_WAIT};
-pub use hide::{cover, matches_any, parse_words, HideProvider, HideRect, HidingSource, HIDE_COLOUR, MAX_WORDS, MAX_WORD_LEN};
+pub use pick_window::{
+    run_pick_window, run_pick_window_with, PickWindowOptions, WindowPick, DEFAULT_WAIT as PICK_WINDOW_WAIT,
+};
 pub use queue::{FramePool, FrameQueue};
 pub use record::{remove_leftover_warmups, ScreenMedia, DECLARED_LOSS_MS, SCREEN_FILE};
 pub use region::{crop, crop_into, CroppedSource, Region, MIN_SIDE as REGION_MIN_SIDE};
@@ -205,7 +240,7 @@ impl DisplayInfo {
 }
 
 /// Number the displays: the main one first, then the rest left to right (then top to bottom).
-#[cfg_attr(not(windows), allow(dead_code))] // only the Windows build calls it; tests run it everywhere
+#[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))] // only the Windows and Mac builds call it; tests run it everywhere
 pub(crate) fn number_displays(mut displays: Vec<DisplayInfo>) -> Vec<DisplayInfo> {
     displays.sort_by_key(|d| (!d.main, d.x, d.y));
     for (i, d) in displays.iter_mut().enumerate() {
@@ -355,16 +390,20 @@ pub fn system_platform() -> Box<dyn Platform> {
     {
         Box::new(win::WindowsPlatform)
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    {
+        Box::new(mac::MacPlatform)
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
     {
         Box::new(NotWindows)
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 struct NotWindows;
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 impl Platform for NotWindows {
     fn windows_version(&self) -> Result<WindowsVersion, ScreenError> {
         Err(ScreenError::NotWindows)
@@ -526,7 +565,7 @@ pub fn run_screen_test_with(platform: &dyn Platform, opts: &ScreenTestOptions, r
             "screen-capture",
             false,
             format!(
-                "No pictures arrived from {} in {:.1} seconds. Windows only sends a picture when something on the screen changes, so a completely still screen can look like this. Try again while moving a window.",
+                "No pictures arrived from {} in {:.1} seconds. {OS} only sends a picture when something on the screen changes, so a completely still screen can look like this. Try again while moving a window.",
                 display.describe(),
                 run_for.as_secs_f64()
             ),
@@ -601,7 +640,9 @@ mod tests {
         fn next_frame(&mut self, timeout: Duration) -> Option<Frame> {
             match self.frames.pop_front() {
                 Some(f) => {
-                    sleep(Duration::from_millis(5));
+                    // Short: a busy test machine (a GitHub Mac especially) can sleep several times longer than asked,
+                    // and 61 pictures must still arrive within the one-second test.
+                    sleep(Duration::from_millis(1));
                     Some(f)
                 }
                 None => {
@@ -691,7 +732,7 @@ mod tests {
             ["windows-version", "capture-support", "displays", "screen-capture", "frame-rate", "pictures-saved"]
         );
         assert!(find(&checks, "displays").message.contains("Display 1, 1920 by 1080, main display"));
-        assert!(find(&checks, "screen-capture").message.contains("61 pictures"));
+        assert!(find(&checks, "screen-capture").message.contains("61 pictures"), "{checks:?}");
         for name in ["first.bmp", "last.bmp"] {
             let bytes = fs::read(dir.path().join("out").join(name)).unwrap();
             assert_eq!(&bytes[0..2], b"BM");
@@ -780,7 +821,7 @@ mod tests {
         assert!(WindowsVersion { major: 11, minor: 0, build: 1 }.is_windows_11_or_later());
     }
 
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, target_os = "macos")))]
     #[test]
     fn on_other_systems_the_test_says_screen_capture_needs_windows() {
         let dir = tempfile::tempdir().unwrap();

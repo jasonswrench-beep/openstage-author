@@ -2,7 +2,8 @@
 //! Ctrl+C (and closing the console window) as a request to stop what is being done, not a kill.
 //!
 //! The exporter asks [`cancel_requested`] before every frame, so a stopped export deletes its half-made file and says
-//! so. This file only builds on Windows; elsewhere the same functions exist and never report a request.
+//! so. On Windows this is Ctrl+C and Ctrl+Break; on a Mac, Ctrl+C and a request to end. Elsewhere the same
+//! functions exist and never report a request.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -30,7 +31,21 @@ pub fn install() {
     }
 }
 
-#[cfg(not(windows))]
+/// On a Mac, from now on Ctrl+C (an interrupt) and a polite request to end (a terminate) set the flag instead of
+/// ending the program at once. Setting a flag is all the handler does, which is safe at any moment.
+#[cfg(target_os = "macos")]
+pub fn install() {
+    extern "C" fn handler(_signal: libc::c_int) {
+        CANCEL.store(true, Ordering::SeqCst);
+    }
+    let handler: extern "C" fn(libc::c_int) = handler;
+    unsafe {
+        libc::signal(libc::SIGINT, handler as libc::sighandler_t);
+        libc::signal(libc::SIGTERM, handler as libc::sighandler_t);
+    }
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 pub fn install() {}
 
 /// From now on, if Windows stops the program suddenly (it used memory it must not, for example), one line saying

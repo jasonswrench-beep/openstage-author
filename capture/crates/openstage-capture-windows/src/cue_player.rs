@@ -15,7 +15,11 @@ pub fn system_cue_player(volume: u8) -> Box<dyn CuePlayer> {
     {
         Box::new(crate::win_cues::WindowsCues::new(volume))
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    {
+        Box::new(crate::mac_cues::MacCues::new(volume))
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
     {
         let _ = volume;
         Box::new(openstage_capture::NoCues)

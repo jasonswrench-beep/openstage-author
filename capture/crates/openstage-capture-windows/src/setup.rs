@@ -39,16 +39,20 @@ pub fn system_facts() -> Box<dyn SystemFacts> {
     {
         Box::new(crate::win_setup::WindowsFacts)
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    {
+        Box::new(crate::mac_setup::MacFacts)
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
     {
         Box::new(NoFacts)
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 struct NoFacts;
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 impl SystemFacts for NoFacts {
     fn microphone_access(&self) -> Access {
         Access::Unknown

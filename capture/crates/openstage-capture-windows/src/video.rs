@@ -8,7 +8,7 @@
 //! As with the screen test, the real Windows parts sit behind a trait ([`VideoPlatform`]) so the
 //! whole flow, and every message a person will read, is tested here with a fake.
 
-use crate::{check, Check, Frame, Platform, ScreenError};
+use crate::{check, Check, Frame, Platform, ScreenError, OS};
 use openstage_capture_project::fmp4::{repair_file, scan_file};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -140,16 +140,20 @@ pub fn system_video_platform() -> Box<dyn VideoPlatform> {
     {
         Box::new(crate::win_video::WindowsVideo)
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    {
+        Box::new(crate::mac_video::MacVideo)
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
     {
         Box::new(NoVideo)
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 struct NoVideo;
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 impl VideoPlatform for NoVideo {
     fn start_media(&self) -> Result<(), ScreenError> {
         Err(ScreenError::NotWindows)
@@ -299,14 +303,26 @@ pub fn run_video_test_with(
 
     // 1. Windows' video tools.
     match video.start_media() {
-        Ok(()) => say(check("media-foundation", true, "Windows' video tools (Media Foundation) started.")),
+        Ok(()) => say(check(
+            "media-foundation",
+            true,
+            if cfg!(windows) {
+                "Windows' video tools (Media Foundation) started."
+            } else {
+                "macOS's video tools (AVFoundation) started."
+            },
+        )),
         Err(e) => {
             say(check(
                 "media-foundation",
                 false,
-                format!(
-                    "Windows' video tools would not start: {e} On the \"N\" and \"KN\" editions of Windows, the free Media Feature Pack from Microsoft must be installed."
-                ),
+                if cfg!(windows) {
+                    format!(
+                        "Windows' video tools would not start: {e} On the \"N\" and \"KN\" editions of Windows, the free Media Feature Pack from Microsoft must be installed."
+                    )
+                } else {
+                    format!("macOS's video tools would not start: {e}")
+                },
             ));
             return false;
         }
@@ -368,7 +384,7 @@ pub fn run_video_test_with(
         say(check(
             "video-encode",
             false,
-            "No picture arrived from the screen within 3 seconds. Windows only sends a picture when something changes: try again while moving a window.",
+            format!("No picture arrived from the screen within 3 seconds. {OS} only sends a picture when something changes: try again while moving a window."),
         ));
         return false;
     };
@@ -493,7 +509,7 @@ pub fn run_video_test_with(
             "video-readback",
             true,
             format!(
-                "Windows read the finished video back: {} pictures, {:.1} seconds long.",
+                "{OS} read the finished video back: {} pictures, {:.1} seconds long.",
                 info.frames,
                 info.duration_ms as f64 / 1000.0
             ),
@@ -502,12 +518,12 @@ pub fn run_video_test_with(
             "video-readback",
             false,
             format!(
-                "Windows read back {} pictures ({:.1} seconds) from the finished video, but {written} were written.",
+                "{OS} read back {} pictures ({:.1} seconds) from the finished video, but {written} were written.",
                 info.frames,
                 info.duration_ms as f64 / 1000.0
             ),
         )),
-        Err(e) => say(check("video-readback", false, format!("Windows could not read the finished video back: {e}"))),
+        Err(e) => say(check("video-readback", false, format!("{OS} could not read the finished video back: {e}"))),
     }
 
     // 5. How hard the computer worked.
@@ -562,7 +578,7 @@ pub fn compare_readback(read: Result<VideoInspection, ScreenError>, recorded_ms:
             "video-readback",
             true,
             format!(
-                "Windows read the saved video back: {} pictures, {:.1} seconds long. The recording time was {:.1} seconds.",
+                "{OS} read the saved video back: {} pictures, {:.1} seconds long. The recording time was {:.1} seconds.",
                 info.frames,
                 info.duration_ms as f64 / 1000.0,
                 recorded_ms as f64 / 1000.0
@@ -572,13 +588,13 @@ pub fn compare_readback(read: Result<VideoInspection, ScreenError>, recorded_ms:
             "video-readback",
             false,
             format!(
-                "Windows read back {} pictures ({:.1} seconds) from the saved video, but the recording time was {:.1} seconds.",
+                "{OS} read back {} pictures ({:.1} seconds) from the saved video, but the recording time was {:.1} seconds.",
                 info.frames,
                 info.duration_ms as f64 / 1000.0,
                 recorded_ms as f64 / 1000.0
             ),
         ),
-        Err(e) => check("video-readback", false, format!("Windows could not read the saved video back: {e}")),
+        Err(e) => check("video-readback", false, format!("{OS} could not read the saved video back: {e}")),
     }
 }
 
@@ -595,7 +611,7 @@ pub fn compare_webcam_readback(
             "webcam-readback",
             true,
             format!(
-                "Windows read the saved webcam video back: {} pictures, {:.1} seconds long{}. The camera stopped before the end of the recording, so it is shorter than the recording ({:.1} seconds), as it should be.",
+                "{OS} read the saved webcam video back: {} pictures, {:.1} seconds long{}. The camera stopped before the end of the recording, so it is shorter than the recording ({:.1} seconds), as it should be.",
                 info.frames,
                 info.duration_ms as f64 / 1000.0,
                 size_text(&info),
@@ -606,7 +622,7 @@ pub fn compare_webcam_readback(
             "webcam-readback",
             true,
             format!(
-                "Windows read the saved webcam video back: {} pictures, {:.1} seconds long{}. The recording time was {:.1} seconds.",
+                "{OS} read the saved webcam video back: {} pictures, {:.1} seconds long{}. The recording time was {:.1} seconds.",
                 info.frames,
                 info.duration_ms as f64 / 1000.0,
                 size_text(&info),
@@ -617,13 +633,13 @@ pub fn compare_webcam_readback(
             "webcam-readback",
             false,
             format!(
-                "Windows read back {} pictures ({:.1} seconds) from the saved webcam video, but the recording time was {:.1} seconds.",
+                "{OS} read back {} pictures ({:.1} seconds) from the saved webcam video, but the recording time was {:.1} seconds.",
                 info.frames,
                 info.duration_ms as f64 / 1000.0,
                 recorded_ms as f64 / 1000.0
             ),
         ),
-        Err(e) => check("webcam-readback", false, format!("Windows could not read the saved webcam video back: {e}")),
+        Err(e) => check("webcam-readback", false, format!("{OS} could not read the saved webcam video back: {e}")),
     }
 }
 
@@ -664,7 +680,7 @@ pub fn compare_size_readback(read: &Result<VideoInspection, ScreenError>, wanted
             "The saved video does not say how big its pictures are, so the size was not compared.",
         ),
         Err(e) => {
-            check("video-size", false, format!("Windows could not read the saved video back to check its size: {e}"))
+            check("video-size", false, format!("{OS} could not read the saved video back to check its size: {e}"))
         }
     }
 }
@@ -679,7 +695,7 @@ pub fn compare_audio_readback(read: &Result<VideoInspection, ScreenError>, recor
                 "audio-readback",
                 true,
                 format!(
-                    "Windows read the sound track of the saved video back: {:.1} seconds long. The recording time was {:.1} seconds.",
+                    "{OS} read the sound track of the saved video back: {:.1} seconds long. The recording time was {:.1} seconds.",
                     a.duration_ms as f64 / 1000.0,
                     recorded_ms as f64 / 1000.0
                 ),
@@ -695,7 +711,7 @@ pub fn compare_audio_readback(read: &Result<VideoInspection, ScreenError>, recor
             ),
         ),
         Ok(_) => check("audio-readback", false, "The saved video has no sound track, although sound was being recorded."),
-        Err(e) => check("audio-readback", false, format!("Windows could not read the sound track back: {e}")),
+        Err(e) => check("audio-readback", false, format!("{OS} could not read the sound track back: {e}")),
     }
 }
 
@@ -776,7 +792,7 @@ pub fn run_crash_report(
             "crash-read-as-is",
             true,
             format!(
-                "Without any repair, Windows can read {} pictures ({:.1} seconds) from the file.",
+                "Without any repair, {OS} can read {} pictures ({:.1} seconds) from the file.",
                 info.frames,
                 seconds(info.duration_ms)
             ),
@@ -784,7 +800,7 @@ pub fn run_crash_report(
         Err(e) => say(check(
             "crash-read-as-is",
             false,
-            format!("Without any repair, Windows cannot read the file: {e} (Repair is tried next.)"),
+            format!("Without any repair, {OS} cannot read the file: {e} (Repair is tried next.)"),
         )),
     }
 
@@ -810,7 +826,7 @@ pub fn run_crash_report(
                 "crash-read-after-repair",
                 true,
                 format!(
-                    "After repair, Windows reads {} pictures ({:.1} seconds).",
+                    "After repair, {OS} reads {} pictures ({:.1} seconds).",
                     info.frames,
                     seconds(info.duration_ms)
                 ),
@@ -822,11 +838,7 @@ pub fn run_crash_report(
             return false;
         }
         Err(e) => {
-            say(check(
-                "crash-read-after-repair",
-                false,
-                format!("Even after repair, Windows cannot read the file: {e}"),
-            ));
+            say(check("crash-read-after-repair", false, format!("Even after repair, {OS} cannot read the file: {e}")));
             return false;
         }
     };
@@ -1150,7 +1162,11 @@ mod tests {
         let (ok, checks, _dir) = run(&video);
         assert!(!ok);
         assert_eq!(checks.len(), 1);
-        assert!(checks[0].message.contains("Media Feature Pack"));
+        if cfg!(windows) {
+            assert!(checks[0].message.contains("Media Feature Pack"));
+        } else {
+            assert!(checks[0].message.contains("macOS's video tools would not start: code 0xC00D36FA"));
+        }
     }
 
     #[test]
@@ -1436,7 +1452,7 @@ mod tests {
         assert!(find(&checks, "crash-scan").message.contains("no usable start"));
     }
 
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, target_os = "macos")))]
     #[test]
     fn on_other_systems_the_video_test_says_it_needs_windows() {
         let dir = tempfile::tempdir().unwrap();

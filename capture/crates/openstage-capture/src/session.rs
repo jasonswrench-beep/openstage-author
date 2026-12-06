@@ -1671,7 +1671,13 @@ mod tests {
             });
             assert_eq!(slow.is_some(), warned, "{wait_ms} ms: {slow:?}");
             if let Some(message) = slow {
-                assert!(message.contains("Saving to the disk took 1") && message.contains("slow disk"), "{message}");
+                // At least the 150 ms waited; a busy test machine (a GitHub Mac especially) can take longer.
+                let ms: u64 = message
+                    .strip_prefix("Saving to the disk took ")
+                    .and_then(|rest| rest.split(' ').next())
+                    .and_then(|n| n.parse().ok())
+                    .unwrap_or(0);
+                assert!(ms >= 150 && message.contains("slow disk"), "{message}");
             }
         }
     }

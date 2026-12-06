@@ -399,7 +399,7 @@ fn the_interactions_command_on_a_folder_that_is_not_a_recording_says_so() {
     assert!(String::from_utf8(out.stdout).unwrap().contains("PROBLEM: Could not open the recording folder"));
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 #[test]
 fn cameras_says_it_needs_windows() {
     let out = Command::new(BIN).args(["cameras", "--plain"]).output().unwrap();
@@ -440,7 +440,7 @@ fn saying_no_camera_changes_nothing() {
     assert!(events.iter().any(|e| matches!(e, Event::Result { ok: true, .. })));
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 #[test]
 fn screen_test_says_it_needs_windows_and_exits_with_2() {
     let (status, events) = run_once(&["screen-test", "--seconds", "1"]);
@@ -454,7 +454,7 @@ fn screen_test_says_it_needs_windows_and_exits_with_2() {
     assert!(!checks[0].0 && checks[0].1.contains("only works on Windows"));
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 #[test]
 fn timing_test_says_it_needs_windows_and_exits_with_2() {
     let (status, events) = run_once(&["timing-test", "--seconds", "1"]);
@@ -465,7 +465,7 @@ fn timing_test_says_it_needs_windows_and_exits_with_2() {
         .any(|e| matches!(e, Event::Check { ok: false, message, .. } if message.contains("only works on Windows"))));
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 #[test]
 fn recorder_crash_test_says_it_needs_windows_and_exits_with_2() {
     let dir = tempfile::tempdir().unwrap();
@@ -476,7 +476,7 @@ fn recorder_crash_test_says_it_needs_windows_and_exits_with_2() {
         .any(|e| matches!(e, Event::Check { ok: false, message, .. } if message.contains("only work on Windows"))));
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 #[test]
 fn screen_test_plain_prints_sentences_not_json() {
     let out = Command::new(BIN).args(["screen-test", "--plain"]).output().unwrap();
@@ -488,7 +488,7 @@ fn screen_test_plain_prints_sentences_not_json() {
     assert!(!text.contains('{'), "no JSON in plain mode: {text}");
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 #[test]
 fn video_test_says_it_needs_windows_and_exits_with_2() {
     let out = Command::new(BIN).args(["video-test", "--plain", "--seconds", "1"]).output().unwrap();
@@ -499,7 +499,7 @@ fn video_test_says_it_needs_windows_and_exits_with_2() {
     assert_eq!(lines.last(), Some(&"At least one check found a problem."));
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 #[test]
 fn video_crash_test_says_it_needs_windows_and_exits_with_2() {
     let dir = tempfile::tempdir().unwrap();
@@ -512,7 +512,7 @@ fn video_crash_test_says_it_needs_windows_and_exits_with_2() {
     assert!(text.starts_with("PROBLEM: Screen capture and video only work on Windows."), "{text}");
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 #[test]
 fn recording_the_screen_says_it_needs_windows_and_exits_with_2() {
     let dir = tempfile::tempdir().unwrap();
@@ -608,7 +608,7 @@ fn a_demo_script_that_makes_no_sense_is_explained_and_nothing_is_recorded() {
     assert!(!events.iter().any(|e| matches!(e, Event::State { .. })), "no recording began");
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 #[test]
 fn audio_test_says_it_needs_windows_and_exits_with_2() {
     let dir = tempfile::tempdir().unwrap();
@@ -626,7 +626,7 @@ fn audio_test_says_it_needs_windows_and_exits_with_2() {
     assert!(text.trim_end().ends_with("At least one check found a problem."));
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 #[test]
 fn video_info_says_it_needs_windows_and_exits_with_2() {
     let out = Command::new(BIN).args(["video-info", "--plain", "--file", "nothing.mp4"]).output().unwrap();
@@ -635,7 +635,7 @@ fn video_info_says_it_needs_windows_and_exits_with_2() {
     assert!(text.starts_with("PROBLEM: nothing.mp4 could not be read as a video"), "{text}");
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 #[test]
 fn render_says_it_needs_windows_and_exits_with_2() {
     let out = Command::new(BIN)
@@ -682,7 +682,7 @@ fn recover_on_a_folder_that_is_not_a_project_fails_politely() {
     assert!(events.iter().any(|e| matches!(e, Event::Error { code, fatal: true, .. } if code == "project")));
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 #[test]
 fn audio_devices_says_it_needs_windows_and_exits_with_2() {
     let out = Command::new(BIN).args(["audio-devices", "--plain"]).output().unwrap();
@@ -694,7 +694,7 @@ fn audio_devices_says_it_needs_windows_and_exits_with_2() {
     );
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 #[test]
 fn find_output_says_it_needs_windows_and_exits_with_2() {
     let out = Command::new(BIN).args(["find-output", "--plain", "--seconds", "1"]).output().unwrap();
@@ -746,7 +746,7 @@ fn recording_with_the_cues_on_or_off_is_accepted_and_records_the_same() {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 #[test]
 fn the_cue_test_saves_each_sound_as_a_file_and_says_it_cannot_play_them_here() {
     let dir = tempfile::tempdir().unwrap();
@@ -761,7 +761,7 @@ fn the_cue_test_saves_each_sound_as_a_file_and_says_it_cannot_play_them_here() {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 #[test]
 fn the_setup_check_says_it_needs_windows_and_exits_with_2() {
     let out = Command::new(BIN).args(["setup-check", "--plain"]).output().unwrap();
@@ -772,7 +772,7 @@ fn the_setup_check_says_it_needs_windows_and_exits_with_2() {
     assert_eq!(text.lines().last(), Some("At least one check found a problem."));
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 #[test]
 fn a_folder_given_with_a_trailing_dot_is_named_without_it() {
     let out = Command::new(BIN).args(["setup-check", "--plain", "--dir", "/some/folder/."]).output().unwrap();
@@ -809,7 +809,7 @@ fn the_outline_option_is_checked_in_words_and_either_choice_records_the_same() {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 #[test]
 fn choosing_a_region_says_it_needs_windows_and_exits_with_2() {
     let out = Command::new(BIN).args(["pick-region", "--plain"]).output().unwrap();
@@ -823,7 +823,7 @@ fn choosing_a_region_says_it_needs_windows_and_exits_with_2() {
     assert!(text.contains("has 3 numbers"), "{text}");
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 #[test]
 fn listing_windows_says_it_needs_windows_and_exits_with_2() {
     let out = Command::new(BIN).args(["windows", "--plain"]).output().unwrap();

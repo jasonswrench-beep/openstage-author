@@ -647,7 +647,12 @@ fn process_running(process: u32) -> bool {
     crate::win_windows::process_running(process)
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+fn process_running(process: u32) -> bool {
+    crate::mac_setup::process_running(process)
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 fn process_running(_process: u32) -> bool {
     true
 }

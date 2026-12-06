@@ -114,16 +114,20 @@ pub fn system_camera_platform() -> Box<dyn CameraPlatform> {
     {
         Box::new(crate::win_camera::WindowsCameras)
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    {
+        Box::new(crate::mac_camera::MacCameras)
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
     {
         Box::new(NoCameras)
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 struct NoCameras;
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 impl CameraPlatform for NoCameras {
     fn list_cameras(&self) -> Result<Vec<CameraInfo>, ScreenError> {
         Err(ScreenError::Failed("Cameras can only be used on Windows.".to_string()))

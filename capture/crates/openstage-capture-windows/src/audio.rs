@@ -197,16 +197,20 @@ pub fn system_audio_platform() -> Box<dyn AudioPlatform> {
     {
         Box::new(crate::win_audio::WindowsAudio)
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    {
+        Box::new(crate::mac_audio::MacAudio)
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
     {
         Box::new(NoAudio)
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 struct NoAudio;
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 impl AudioPlatform for NoAudio {
     fn list_devices(&self) -> Result<Vec<AudioDevice>, ScreenError> {
         Err(ScreenError::NotWindows)
@@ -1635,7 +1639,7 @@ mod tests {
         assert!(find(&checks, "outputs-tried").message.contains("None of them could be listened to"));
     }
 
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, target_os = "macos")))]
     #[test]
     fn on_other_systems_the_sound_test_says_it_needs_windows() {
         let dir = tempfile::tempdir().unwrap();

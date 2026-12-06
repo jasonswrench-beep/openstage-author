@@ -189,7 +189,7 @@ Data is forced to disk every `flushMs` (1000 ms by default). **A crash loses at 
 
 `openstage-capture recover --project <folder>` does this for every take in state `recording`:
 
-1. For each `.part` file, keep every complete record whose checksum is right; stop at the first damaged or cut-off record; cut the file off there and rename it to `.seg`. A `.part` file that holds only the 8-byte start marker and no records is removed (it held no data). A `.part` file that does not start with the marker is **kept** and renamed to `seg-NNNNNN.part.unreadable`, and the author is told in plain language.
+1. For each `.part` file, keep every complete record whose checksum is right; stop at the first damaged or cut-off record; cut the file off there and rename it to `.seg`. A `.part` file that holds only the 8-byte start marker and no records is removed (it held no data), and so is an empty one (0 bytes: the program stopped the moment it made it). A `.part` file that does not start with the marker is **kept** and renamed to `seg-NNNNNN.part.unreadable`, and the author is told in plain language.
 2. Count the complete segments and read the recording length from the last one.
 3. Remove a half-written final line from `events.jsonl`.
 4. Write `take.json` with state `recovered`, the length, and `maxLossMs`.

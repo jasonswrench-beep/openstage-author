@@ -10,11 +10,11 @@ members = [
 ]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 license = "Apache-2.0"
 authors = ["OpenStage Capture contributors"]
-repository = "https://github.com/jasonswrench-beep/claude-test"
+repository = "https://github.com/jasonswrench-beep/openstage-author"
 
 [workspace.dependencies]
 serde = { version = "1", features = ["derive"] }

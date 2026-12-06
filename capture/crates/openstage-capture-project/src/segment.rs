@@ -193,6 +193,11 @@ pub fn read_records(path: &Path) -> io::Result<Vec<Record>> {
 /// it to `.seg`. Returns `None` if nothing usable was in it (the file is then set aside as
 /// `.unreadable`, or removed if it held no data at all).
 pub fn salvage_part(part: &Path, fin: &Path, index: u32) -> io::Result<Option<SegmentInfo>> {
+    // A piece the program died in the moment it made holds nothing at all: there is nothing to keep or to look at.
+    if fs::metadata(part)?.len() == 0 {
+        fs::remove_file(part)?;
+        return Ok(None);
+    }
     let found = scan(part)?;
     if !found.has_magic {
         let mut aside = part.as_os_str().to_owned();
@@ -223,6 +228,15 @@ mod tests {
             w.append(i as u64 * 10, format!("payload-{i}").as_bytes()).unwrap();
         }
         w.finish().unwrap()
+    }
+
+    #[test]
+    fn an_empty_piece_left_by_a_crash_is_removed_not_set_aside() {
+        let dir = tempfile::tempdir().unwrap();
+        let part = part_path(dir.path(), 4);
+        fs::write(&part, b"").unwrap();
+        assert!(salvage_part(&part, &final_path(dir.path(), 4), 4).unwrap().is_none());
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0, "nothing is left behind");
     }
 
     #[test]

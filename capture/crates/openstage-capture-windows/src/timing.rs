@@ -35,7 +35,31 @@ pub fn now_100ns() -> i64 {
 
 /// On other systems there is no such clock; time since the program started stands in for it, so the
 /// rest of the code can be tested anywhere.
-#[cfg(not(windows))]
+/// On a Mac: the host clock (`mach_absolute_time`), the clock ScreenCaptureKit and the Mac's sound devices stamp
+/// pictures and sound on, counted from when the Mac started.
+#[cfg(target_os = "macos")]
+pub fn now_100ns() -> i64 {
+    use std::sync::OnceLock;
+    #[repr(C)]
+    struct Timebase {
+        numer: u32,
+        denom: u32,
+    }
+    extern "C" {
+        fn mach_timebase_info(info: *mut Timebase) -> i32;
+        fn mach_absolute_time() -> u64;
+    }
+    static TIMEBASE: OnceLock<(u64, u64)> = OnceLock::new();
+    let (numer, denom) = *TIMEBASE.get_or_init(|| {
+        let mut info = Timebase { numer: 0, denom: 0 };
+        unsafe { mach_timebase_info(&mut info) };
+        (info.numer.max(1) as u64, info.denom.max(1) as u64)
+    });
+    let ticks = unsafe { mach_absolute_time() } as u128;
+    (ticks * numer as u128 / denom as u128 / 100) as i64
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 pub fn now_100ns() -> i64 {
     use std::sync::OnceLock;
     static START: OnceLock<Instant> = OnceLock::new();

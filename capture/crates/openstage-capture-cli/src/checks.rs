@@ -63,7 +63,7 @@ pub fn finish_checks_with(plain: bool, all_fine: bool, when_fine: &str, when_not
     }
     if all_fine {
         ExitCode::SUCCESS
-    } else if cfg!(windows) {
+    } else if cfg!(any(windows, target_os = "macos")) {
         ExitCode::FAILURE
     } else {
         ExitCode::from(2)
@@ -77,8 +77,8 @@ fn say(report: &mut dyn FnMut(Check), name: &str, ok: bool, message: impl Into<S
 /// Record a video, kill the program without warning partway through (like a crash or a power
 /// cut), then find out what survived. Windows only.
 pub fn run_video_crash_test(display: u32, seconds_before_kill: f64, out: &Path, report: &mut dyn FnMut(Check)) -> bool {
-    if !cfg!(windows) {
-        say(report, "crash-test", false, "Screen capture and video only work on Windows.");
+    if !cfg!(any(windows, target_os = "macos")) {
+        say(report, "crash-test", false, "Screen capture and video only work on Windows and on a Mac.");
         return false;
     }
     let exe = match std::env::current_exe() {
@@ -178,8 +178,8 @@ pub fn run_recorder_crash_test(
     out: &Path,
     report: &mut dyn FnMut(Check),
 ) -> bool {
-    if !cfg!(windows) {
-        say(report, "crash-test", false, "Screen capture and sound only work on Windows.");
+    if !cfg!(any(windows, target_os = "macos")) {
+        say(report, "crash-test", false, "Screen capture and sound only work on Windows and on a Mac.");
         return false;
     }
     let plan = match plan_sound(

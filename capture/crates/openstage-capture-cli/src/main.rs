@@ -13,7 +13,7 @@ mod demo;
 mod interactions_cmd;
 mod plain;
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 use checks::emit_progress;
 use checks::{emit_check, finish_checks, finish_checks_with, run_recorder_crash_test, run_video_crash_test};
 use clap::{Parser, Subcommand};
@@ -24,11 +24,11 @@ use openstage_capture::{
 };
 use openstage_capture_project::{describe_summary, read_take_log, recover_project, summarize_log, take_dir};
 use openstage_capture_protocol::{decode_command, encode_event, Event, ProtocolError, SourceInfo, MAX_LINE_BYTES};
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 use openstage_capture_windows::{
-    cancel_requested, install_cancel_handler, run_render_with, ExportTools, FileSounds, RenderOptions, WindowsPictures,
-    WindowsText,
+    cancel_requested, install_cancel_handler, run_render_with, ExportTools, FileSounds, RenderOptions,
 };
+// The export reads pictures and draws text with each system's own tools; the rest of it is shared.
 use openstage_capture_windows::{
     check_balance_in_files, check_echo_in_files, check_sound_files, choose_camera, choose_window,
     compare_audio_readback, compare_readback, compare_size_readback, compare_webcam_readback, describe_cameras,
@@ -40,6 +40,10 @@ use openstage_capture_windows::{
     PictureReader, Region, ScreenMedia, ScreenTestOptions, SetupOptions, SizeOf, SoundPlan, TimingTestOptions,
     VideoTestOptions, WindowInfo, MIC_FILE, SCREEN_FILE, SYSTEM_FILE, WEBCAM_FILE,
 };
+#[cfg(target_os = "macos")]
+use openstage_capture_windows::{MacPictures as SystemPictures, MacText as SystemText};
+#[cfg(windows)]
+use openstage_capture_windows::{WindowsPictures as SystemPictures, WindowsText as SystemText};
 use plain::PlainSink;
 use std::io::{self, BufRead, Read, Write};
 use std::path::{Path, PathBuf};
@@ -769,7 +773,7 @@ fn main() -> ExitCode {
             }
             let factory: Box<dyn MediaFactory> = match source.as_str() {
                 "synthetic" => Box::new(|| -> Box<dyn Source> { Box::new(SyntheticSource::new()) }),
-                "screen" if cfg!(windows) => {
+                "screen" if cfg!(any(windows, target_os = "macos")) => {
                     // Choose the sound devices now, so a wrong choice is explained before the countdown.
                     let platform = system_audio_platform();
                     sound_plan = match plan_sound(
@@ -1390,7 +1394,7 @@ fn main() -> ExitCode {
                     return finish_checks_with(plain, false, "", "The export did not start.");
                 }
             };
-            #[cfg(windows)]
+            #[cfg(any(windows, target_os = "macos"))]
             {
                 let opts = RenderOptions {
                     project: project.clone(),
@@ -1409,7 +1413,7 @@ fn main() -> ExitCode {
                 };
                 install_cancel_handler();
                 let video = system_video_platform();
-                let mut pictures = match WindowsPictures::new(&project, assets.as_deref(), reader) {
+                let mut pictures = match SystemPictures::new(&project, assets.as_deref(), reader) {
                     Ok(pictures) => pictures,
                     Err(message) => {
                         emit_check(plain, Check { check: "export".into(), ok: false, message });
@@ -1422,7 +1426,7 @@ fn main() -> ExitCode {
                     ExportTools {
                         video: video.as_ref(),
                         pictures: &mut pictures,
-                        text: &WindowsText,
+                        text: &SystemText,
                         sound: &mut sounds,
                     },
                     &cancel_requested,
@@ -1470,7 +1474,7 @@ fn main() -> ExitCode {
                     },
                 )
             }
-            #[cfg(not(windows))]
+            #[cfg(not(any(windows, target_os = "macos")))]
             {
                 let _ = (
                     project,
@@ -1493,7 +1497,7 @@ fn main() -> ExitCode {
                     Check {
                         check: "export".into(),
                         ok: false,
-                        message: "Exporting a video only works on Windows, because Windows' own video tools read the recordings and write the MP4.".into(),
+                        message: "Exporting a video only works on Windows and on a Mac, because the system's own video tools read the recordings and write the MP4.".into(),
                     },
                 );
                 finish_checks_with(plain, false, "", "The export did not start.")
