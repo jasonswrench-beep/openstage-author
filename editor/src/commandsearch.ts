@@ -8,6 +8,7 @@
 // The pure parts (which commands fit what was typed, and in what order) are at the top, so they can be tested without a page.
 
 import { ariaKeys, el, uiIcon, type MenuCommand, type MenuDef } from "./menubar.ts";
+import { keyWords } from "./platform.ts";
 
 /** One command, and the menus it is in (for example Preview is in File and Review). */
 export interface SearchEntry {
@@ -197,8 +198,8 @@ export function openCommandSearch(doc: Document, entries: readonly SearchEntry[]
     const li = el(doc, "li", { id: `cs-opt-${i}`, class: "cs-option", role: "option", "aria-selected": "false" });
     if (!on) li.setAttribute("aria-disabled", "true");
     if (cmd.keys) li.setAttribute("aria-keyshortcuts", ariaKeys(cmd.keys));
-    if (cmd.title) li.title = cmd.title;
-    const keys = el(doc, "span", { class: "menu-keys", text: cmd.keys ?? "", "aria-hidden": "true" });
+    if (cmd.title) li.title = keyWords(cmd.title);
+    const keys = el(doc, "span", { class: "menu-keys", text: keyWords(cmd.keys ?? ""), "aria-hidden": "true" });
     const text = el(doc, "span", { class: "cs-text" }, el(doc, "span", { class: "cs-label", text: f.label }), " ", el(doc, "span", { class: "cs-where", text: words ? words.where(f.entry) : menusText(f.entry.menus) }));
     if (cmd.checked?.()) {
       keys.replaceChildren(uiIcon(doc, "check"));

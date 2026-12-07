@@ -4,6 +4,7 @@
 
 import type { Character, CharacterPose, CreditEntry } from "../../player/src/types.ts";
 import { cloneCast, draftNotes, draftProblems, newPerson, personId, poseKey, CAST_LIMIT } from "./characters.ts";
+import { keyWords } from "./platform.ts";
 import { isKnownVoice, VOICES, voiceGroups } from "./narration.ts";
 import { chosenMessage, isPlaceholderName, voiceFor, type VoiceHint } from "./packs.ts";
 
@@ -82,7 +83,7 @@ export function editCast(opts: CastDialogOptions): Promise<CastResult | null> {
     const dialog = h("dialog", { class: "dialog wide cast-dialog", "aria-labelledby": "cd-title" });
     const form = h("form", { method: "dialog" });
     const title = h("h2", { id: "cd-title", text: "The cast" });
-    const intro = h("p", { class: "note", text: "The people your course can show and give a voice to. A scenario shows who is speaking and reads each person's lines in their voice, and a Choose a character input lets the learner be one of them. Nothing is changed until you choose Save the cast, and then you can undo it with Ctrl+Z." });
+    const intro = h("p", { class: "note", text: keyWords("The people your course can show and give a voice to. A scenario shows who is speaking and reads each person's lines in their voice, and a Choose a character input lets the learner be one of them. Nothing is changed until you choose Save the cast, and then you can undo it with Ctrl+Z.") });
     const list = h("div", { class: "cd-list" });
     const notes = h("div", { class: "note cd-notes", role: "status", "aria-live": "polite" });
     const problems = h("div", { class: "te-problems", role: "alert" });

@@ -7,6 +7,7 @@ import { COLOR_ROLES } from "../../player/src/theme.ts";
 import { LOGO_LIMITS } from "../../player/src/logo.ts";
 import type { Theme, ThemeLogo } from "../../player/src/types.ts";
 import { FONT_CHOICES } from "./content.ts";
+import { keyWords } from "./platform.ts";
 import { contrastReport, contrastSummary, draftProblems, LOGO_CORNERS, normaliseHex, resizeLogo, setColor, setFont, startingFrom, themeId } from "./themeedit.ts";
 import { themePreviewSvg } from "./themepicker.ts";
 import { BUILT_IN_THEMES, COLOR_ROLE_NAMES, cloneTheme } from "./themes.ts";
@@ -48,7 +49,7 @@ export function editTheme(opts: ThemeEditorOptions): Promise<Theme | null> {
     const dialog = h("dialog", { class: "dialog wide theme-editor", "aria-labelledby": "te-title" });
     const form = h("form", { method: "dialog" });
     const title = h("h2", { id: "te-title", text: "Edit this theme" });
-    const intro = h("p", { class: "note", text: "This changes your project's own copy of the theme, so every slide changes at once. The built-in themes are never changed. Nothing is applied until you choose Save theme, and then you can undo it with Ctrl+Z." });
+    const intro = h("p", { class: "note", text: keyWords("This changes your project's own copy of the theme, so every slide changes at once. The built-in themes are never changed. Nothing is applied until you choose Save theme, and then you can undo it with Ctrl+Z.") });
 
     // ---- name, and what to start from
     const nameInput = h("input", { id: "te-name", type: "text", value: draft.name });

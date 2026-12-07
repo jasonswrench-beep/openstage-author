@@ -6,6 +6,7 @@
 // browser preview (docs/handoff).
 
 import { el, uiIcon } from "./menubar.ts";
+import { ariaKeysFor, keyWords } from "./platform.ts";
 import type { MenuEntry } from "./menubar.ts";
 import { menuButton, PopupMenu } from "./popupmenu.ts";
 import { recentDetails, recentTitle, slidesText, type RecentProject } from "./recent.ts";
@@ -49,17 +50,17 @@ export class WelcomePage {
     this.actions = actions;
 
     // Making a course, or carrying on with one.
-    this.newBtn = el(doc, "button", { type: "button", class: "primary welcome-big", id: "welcome-new", title: "Make a new project (Ctrl+N)", "aria-keyshortcuts": "Control+N" },
+    this.newBtn = el(doc, "button", { type: "button", class: "primary welcome-big", id: "welcome-new", title: keyWords("Make a new project (Ctrl+N)"), "aria-keyshortcuts": ariaKeysFor("Ctrl+N") },
       uiIcon(doc, "file-plus"), el(doc, "span", { text: "New project..." }));
     this.newBtn.addEventListener("click", () => actions.newProject());
-    this.openBtn = el(doc, "button", { type: "button", class: "welcome-big", id: "welcome-open", title: "Open a project folder (Ctrl+O)", "aria-keyshortcuts": "Control+O" },
+    this.openBtn = el(doc, "button", { type: "button", class: "welcome-big", id: "welcome-open", title: keyWords("Open a project folder (Ctrl+O)"), "aria-keyshortcuts": ariaKeysFor("Ctrl+O") },
       uiIcon(doc, "folder-open"), el(doc, "span", { text: "Open project..." }));
     this.openBtn.addEventListener("click", () => actions.openProject());
     const start = el(doc, "div", { class: "welcome-start" },
       el(doc, "h2", { id: "welcome-h", text: "Make a course, or carry on with one" }),
       el(doc, "p", { id: "welcome-text", class: "welcome-lead", text: "OpenStage Author makes accessible courses from slides, questions and narration, and publishes them for your LMS or the web." }),
       el(doc, "div", { class: "welcome-actions" }, this.newBtn, this.openBtn),
-      el(doc, "p", { class: "welcome-hint", text: "New here? Open a copy of one of the examples. Ctrl+K finds any command by its name, and Ctrl+/ lists every key." }));
+      el(doc, "p", { class: "welcome-hint", text: keyWords("New here? Open a copy of one of the examples. Ctrl+K finds any command by its name, and Ctrl+/ lists every key.") }));
 
     // The projects opened lately.
     this.recentMenu = new PopupMenu(doc, "recent-item-menu", "Recent project");

@@ -12,6 +12,7 @@ import type { OSObject } from "../../player/src/types.ts";
 import type { Backend } from "./backend.ts";
 import { scaleBoxes } from "./group.ts";
 import { CANVAS_DESCRIPTION } from "./keys.ts";
+import { keyWords } from "./platform.ts";
 import { uiIcon } from "./menubar.ts";
 import type { Change, Model } from "./model.ts";
 import { SNAP_SCREEN_PX, snapMove, snapResize, type Box, type Guide } from "./snap.ts";
@@ -154,7 +155,7 @@ export class Canvas {
     const hint = doc.createElement("p");
     hint.id = "canvas-hint";
     hint.className = "sr-only";
-    hint.textContent = CANVAS_DESCRIPTION;
+    hint.textContent = keyWords(CANVAS_DESCRIPTION);
     // The Snap switch. A button that is pressed or not, so it is a stop for the keyboard and a screen reader says which.
     this.snapOn = readSnapSetting();
     this.snapButton = doc.createElement("button");
@@ -170,7 +171,7 @@ export class Canvas {
     this.keysButton = doc.createElement("button");
     this.keysButton.type = "button";
     this.keysButton.className = "small";
-    this.keysButton.title = "Every key for the slide, and the rest of the editor's keys (Ctrl+/)";
+    this.keysButton.title = keyWords("Every key for the slide, and the rest of the editor's keys (Ctrl+/)");
     this.keysButton.setAttribute("aria-haspopup", "dialog");
     const keysWord = doc.createElement("span");
     keysWord.textContent = "Keys";
@@ -226,7 +227,7 @@ export class Canvas {
     word.textContent = "Snap";
     this.snapButton.replaceChildren(uiIcon(this.snapButton.ownerDocument, "magnet"), word, state);
     this.snapButton.setAttribute("aria-pressed", String(this.snapOn));
-    this.snapButton.title = "Snap to the slide's edges and middle, and to other objects, while dragging. Hold Alt while dragging to turn it off for that drag. Line up in the Properties panel does the same from the keyboard.";
+    this.snapButton.title = keyWords("Snap to the slide's edges and middle, and to other objects, while dragging. Hold Alt while dragging to turn it off for that drag. Line up in the Properties panel does the same from the keyboard.");
   }
 
   /** What a drag can line up with: everything on this layer that is not itself being dragged. */

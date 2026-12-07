@@ -5,6 +5,7 @@
 // keys move along, the keys people know (Ctrl+B, Ctrl+I, Ctrl+U) work in the box, Ctrl+K makes a link, and Escape asks before throwing work away.
 
 import { cleanHtml } from "./richtext.ts";
+import { keyWords } from "./platform.ts";
 
 type Attrs = Record<string, string | boolean>;
 function h<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Attrs = {}, ...kids: (Node | string)[]): HTMLElementTagNameMap[K] {
@@ -285,7 +286,7 @@ export function openTextEditor(opts: TextEditorOptions): Promise<string | null> 
 
     dialog.append(
       h("h2", { id: "te-title", text: `Edit text: ${opts.name}` }),
-      h("p", { class: "note", text: "Type in the box. The buttons make words bold, italic or underlined, make lists and links, and change a paragraph into a heading. Ctrl+B, Ctrl+I, Ctrl+U and Ctrl+K do the same from the keyboard." }),
+      h("p", { class: "note", text: keyWords("Type in the box. The buttons make words bold, italic or underlined, make lists and links, and change a paragraph into a heading. Ctrl+B, Ctrl+I, Ctrl+U and Ctrl+K do the same from the keyboard.") }),
       h("div", { class: "field" }, h("label", { for: "te-style", text: "Kind of paragraph" }), style),
       toolbar,
       addressRow,

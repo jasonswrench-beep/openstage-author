@@ -5,6 +5,7 @@
 import { backgroundColors } from "../../player/src/theme.ts";
 import type { Theme } from "../../player/src/types.ts";
 import { FONT_CHOICES } from "./content.ts";
+import { keyWords } from "./platform.ts";
 import { BUILT_IN_THEMES } from "./themes.ts";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
@@ -94,7 +95,7 @@ export function askTheme(choice: ThemeChoice): Promise<Theme | "edit" | null> {
 
     const note = doc.createElement("p");
     note.className = "note";
-    note.textContent = "Every slide changes at once: its background, and the colours and fonts of everything that follows the theme. Colours and fonts you chose yourself stay as they are, and so does your logo. You can undo with Ctrl+Z. To change a theme's own colours and fonts, or add a logo, choose Edit this theme.";
+    note.textContent = keyWords("Every slide changes at once: its background, and the colours and fonts of everything that follows the theme. Colours and fonts you chose yourself stay as they are, and so does your logo. You can undo with Ctrl+Z. To change a theme's own colours and fonts, or add a logo, choose Edit this theme.");
 
     const ok = doc.createElement("button");
     ok.type = "submit";

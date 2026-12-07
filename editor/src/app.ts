@@ -59,6 +59,7 @@ import { brief, paragraphsOf } from "./paragraphs.ts";
 import { describeAnimation, describeSlideTransition, effectChoices, isStartingAnimation, MAX_DURATION, MIN_DURATION, type Phase } from "./animation.ts";
 import { openAbout } from "./aboutdialog.ts";
 import { MenuBar, uiIcon, type MenuCommand, type MenuDef, type MenuEntry } from "./menubar.ts";
+import { ariaKeysFor, keyWords } from "./platform.ts";
 import { PopupMenu, menuButton } from "./popupmenu.ts";
 import { openCommandSearch, searchEntries, slidesFoundText, type SearchEntry } from "./commandsearch.ts";
 import { cleanSectionName, slidesWord, SECTION_NAME_MAX, type SortBy } from "./sections.ts";
@@ -281,8 +282,8 @@ export class App {
     this.publishBtn = this.barButton("Publish", "upload", "Make packages for your LMS: SCORM 1.2, SCORM 2004 and xAPI (Ctrl+Shift+P)", () => void this.publish());
     this.publishBtn.classList.add("primary");
     // Its name starts with the word it shows, so someone who says "click Search" reaches it.
-    this.searchBtn = h("button", { type: "button", class: "bar-search", "aria-label": "Search for a command", title: "Find any command by its name (Ctrl+K)", "aria-keyshortcuts": "Control+K", "aria-haspopup": "dialog" },
-      uiIcon(document, "search"), h("span", { class: "bar-search-word", text: "Search" }), h("kbd", { class: "bar-search-keys", text: "Ctrl+K", "aria-hidden": "true" }));
+    this.searchBtn = h("button", { type: "button", class: "bar-search", "aria-label": "Search for a command", title: keyWords("Find any command by its name (Ctrl+K)"), "aria-keyshortcuts": ariaKeysFor("Ctrl+K"), "aria-haspopup": "dialog" },
+      uiIcon(document, "search"), h("span", { class: "bar-search-word", text: "Search" }), h("kbd", { class: "bar-search-keys", text: keyWords("Ctrl+K"), "aria-hidden": "true" }));
     this.searchBtn.addEventListener("click", () => this.openSearch());
     this.timelinePanel = new TimelinePanel({
       model: () => this.model,
@@ -386,7 +387,7 @@ export class App {
   // ---- helpers
 
   private tool(label: string, title: string, fn: () => void): HTMLButtonElement {
-    const b = h("button", { type: "button", text: label, title });
+    const b = h("button", { type: "button", text: label, title: keyWords(title) });
     b.addEventListener("click", () => {
       if (b.getAttribute("aria-disabled") !== "true") fn();
     });
@@ -2161,7 +2162,7 @@ ${errorText(err)}`);
       confirm: "Change layout",
       initial: m.slide?.layout ?? this.lastLayout,
       theme: m.theme,
-      note: "The text already on the slide moves into the new layout's places. Nothing is deleted, and you can undo with Ctrl+Z.",
+      note: keyWords("The text already on the slide moves into the new layout's places. Nothing is deleted, and you can undo with Ctrl+Z."),
     });
     if (!layout) return;
     const msg = m.applyLayout(layout);
@@ -3635,7 +3636,7 @@ ${errorText(err)}`);
       style: [h("fieldset", {}, h("legend", { text: "Group" }),
         this.groupButtons(m),
         h("p", { class: "note", text: group
-          ? "These objects are one group. Clicking one on the slide chooses them all, and they move, resize, copy and delete together. Hold Alt and click to choose just one, or choose it from the Objects list. A group is for editing only: the course looks the same."
+          ? keyWords("These objects are one group. Clicking one on the slide chooses them all, and they move, resize, copy and delete together. Hold Alt and click to choose just one, or choose it from the Objects list. A group is for editing only: the course looks the same.")
           : "Group ties the selected objects together so they are chosen, moved, resized, copied and deleted as one. It is for editing only: the course looks the same." })),
       ...(group ? [this.groupPlaceFields(m, group)] : []),
       h("fieldset", {}, h("legend", { text: "Line up" }),

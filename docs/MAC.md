@@ -55,10 +55,14 @@ a push builds and tests but does not put the app together.
 * **A web page** the editor made opens with the Mac's default program for `.html` files (usually the default browser). Windows asks the
   registry for the default browser by name; a Mac has no such registry.
 
+* **The keys are written in a Mac's words.** The menus, the Keyboard keys list, the command search, the buttons' tips and the notes that
+  name a key say Command where Windows says Ctrl, and Option where Windows says Alt ("Alt text" keeps its name). Every shortcut answers
+  to Command as well as Control, so only the words change (`editor/src/platform.ts`). Two keep Control on a Mac: Control+Space in the list
+  of objects, because Command+Space opens Spotlight, and the learner's own shortcuts in a Keyboard shortcut question, which are the
+  author's to write. Screen readers are told the Mac key too (`aria-keyshortcuts` says Meta for Command).
+
 ## Not done yet on the Mac
 
-* **The menus and the keys list still say Ctrl.** Every shortcut answers to Command as well as Control (the editor checks for either), but
-  what is written is the Windows wording. Writing Command and Option on a Mac is a separate pass.
 * The outline around a recorded region and choosing a region by dragging are not in the recorder's Mac side yet (see the core's notes).
 * The Presenter add-on has no Mac build (its roadmap lists it under Phase 4).
 * `OPEN EDITOR.bat` and the other double-click scripts are for Windows; there are no Mac versions of them.

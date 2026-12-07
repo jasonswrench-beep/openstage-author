@@ -15,6 +15,7 @@
 import { buildIcon } from "../../player/src/icon.ts";
 import type { IconShape } from "../../player/src/types.ts";
 import { UI_ICONS, type UiIconName } from "./uiicons.gen.ts";
+import { ariaKeysFor, keyWords } from "./platform.ts";
 
 export interface MenuCommand {
   /** What the item says, for example "New project". */
@@ -89,7 +90,7 @@ export function uiIcon(doc: Document, name: UiIconName): SVGSVGElement {
 
 /** The way aria-keyshortcuts writes a shortcut shown as "Ctrl+Z" or "Alt+Up". */
 export function ariaKeys(keys: string): string {
-  return keys.replace(/Ctrl/g, "Control").replace(/\bUp\b/, "ArrowUp").replace(/\bDown\b/, "ArrowDown");
+  return ariaKeysFor(keys);
 }
 
 /** Draw (or draw again) one item of a menu as it is now: its icon, its words, its shortcut or tick, and whether it can be used. */
@@ -97,7 +98,7 @@ export function drawItem(doc: Document, button: HTMLElement, cmd: MenuCommand): 
   const label = cmd.labelNow?.() ?? cmd.label;
   const icon = cmd.iconNow?.() ?? cmd.icon;
   // An item that is on shows a tick where a shortcut would go (a screen reader hears "checked" from aria-checked).
-  const keys = el(doc, "span", { class: "menu-keys", text: cmd.keys ?? "", "aria-hidden": "true" });
+  const keys = el(doc, "span", { class: "menu-keys", text: keyWords(cmd.keys ?? ""), "aria-hidden": "true" });
   if (cmd.checked?.()) keys.replaceChildren(uiIcon(doc, "check"));
   button.replaceChildren(
     icon ? uiIcon(doc, icon) : el(doc, "span", { class: "ui-icon-space", "aria-hidden": "true" }),
@@ -112,7 +113,7 @@ export function drawItem(doc: Document, button: HTMLElement, cmd: MenuCommand): 
 /** A new, empty item for a menu: drawItem fills it in when the menu opens. */
 export function newItem(doc: Document, cmd: MenuCommand): HTMLElement {
   const role = cmd.checked ? "menuitemcheckbox" : "menuitem";
-  const button = el(doc, "div", { class: "menu-item", role, tabindex: "-1", ...(cmd.title ? { title: cmd.title } : {}) });
+  const button = el(doc, "div", { class: "menu-item", role, tabindex: "-1", ...(cmd.title ? { title: keyWords(cmd.title) } : {}) });
   if (cmd.keys) button.setAttribute("aria-keyshortcuts", ariaKeys(cmd.keys));
   return button;
 }

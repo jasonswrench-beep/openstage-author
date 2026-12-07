@@ -3,6 +3,7 @@
 
 import { keyGroupsFirst } from "./keys.ts";
 import { el } from "./menubar.ts";
+import { keyWords } from "./platform.ts";
 
 export interface KeysOptions {
   announce: (message: string) => void;
@@ -19,13 +20,13 @@ export function openKeys(opts: KeysOptions): Promise<void> {
     const close = el(doc, "button", { type: "button", id: "ky-close", text: "Close" });
     const sections = keyGroupsFirst(opts.first).map((g) =>
       el(doc, "section", { class: "keys-group", "aria-labelledby": `ky-${g.id}` },
-        el(doc, "h3", { id: `ky-${g.id}`, text: g.title }),
+        el(doc, "h3", { id: `ky-${g.id}`, text: keyWords(g.title) }),
         el(doc, "table", { class: "keys-table", "aria-labelledby": `ky-${g.id}` },
           el(doc, "thead", {}, el(doc, "tr", {}, el(doc, "th", { scope: "col", text: "Keys" }), el(doc, "th", { scope: "col", text: "What they do" }))),
-          el(doc, "tbody", {}, ...g.rows.map((r) => el(doc, "tr", {}, el(doc, "th", { scope: "row", text: r.keys }), el(doc, "td", { text: r.does })))))));
+          el(doc, "tbody", {}, ...g.rows.map((r) => el(doc, "tr", {}, el(doc, "th", { scope: "row", text: keyWords(r.keys) }), el(doc, "td", { text: keyWords(r.does) })))))));
     dialog.append(
       title,
-      el(doc, "p", { class: "note", text: "Every key the editor has. The menus show each command's keys beside it, and Ctrl+K finds a command by its name." }),
+      el(doc, "p", { class: "note", text: keyWords("Every key the editor has. The menus show each command's keys beside it, and Ctrl+K finds a command by its name.") }),
       ...sections,
       el(doc, "div", { class: "dialog-actions" }, close));
 
