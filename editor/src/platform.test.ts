@@ -10,7 +10,7 @@ test("a Mac is found from the platform or the user agent, and Windows and Linux 
   assert.equal(onMac({ platform: "", userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15" }), true);
   assert.equal(onMac({ platform: "Win32", userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Edg/131.0" }), false);
   assert.equal(onMac({ platform: "Linux x86_64", userAgent: "Mozilla/5.0 (X11; Linux x86_64)" }), false);
-  assert.equal(onMac(undefined), false);
+  assert.equal(onMac({}), false);
 });
 
 test("Ctrl becomes Command and the Alt key becomes Option", () => {
