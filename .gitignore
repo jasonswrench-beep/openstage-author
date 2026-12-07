@@ -44,3 +44,6 @@ local-settings.bat
 
 # The recorder for the Mac app, built and put here by tools/build_mac.py (Tauri's external binary)
 editor/src-tauri/mac/openstage-capture-*
+
+# The course tools' Python made by the Mac scripts (mac/*.command)
+.mac-python/

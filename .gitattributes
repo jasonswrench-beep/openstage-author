@@ -26,3 +26,6 @@ examples/*.csv text eol=crlf
 *.pdf binary
 *.docx binary
 *.zip binary
+
+# Mac double-click scripts must keep Unix line endings, or the Mac cannot run them.
+*.command text eol=lf
