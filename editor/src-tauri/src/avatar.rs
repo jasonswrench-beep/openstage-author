@@ -18,7 +18,7 @@ pub(crate) struct Clip {
 fn source_path(project: &Path, src: &str) -> Result<PathBuf, String> {
     let id = src
         .strip_prefix("assets/video/avatar-")
-        .and_then(|v| v.strip_suffix(".mp4"))
+        .and_then(|v| v.strip_suffix(".mp4").or_else(|| v.strip_suffix(".webm")))
         .filter(|id| {
             id.len() <= 48
                 && id.split('-').count() == 2
@@ -58,7 +58,16 @@ fn receive(project: &Path, session: &Path, stem: &str) -> Result<Option<Clip>, S
     if !result.exists() {
         return Ok(None);
     }
-    let src = format!("assets/video/{stem}.mp4");
+    let webm = result.join("clip.webm").is_file();
+    if webm && result.join("clip.mp4").exists() {
+        return Err("Avatar returned two videos for one slide.".into());
+    }
+    let (movie, ext) = if webm {
+        ("clip.webm", "webm")
+    } else {
+        ("clip.mp4", "mp4")
+    };
+    let src = format!("assets/video/{stem}.{ext}");
     let captions = format!("assets/captions/{stem}.vtt");
     let text = result.join("transcript.txt");
     if fs::metadata(&text).map_err(|e| e.to_string())?.len() > 2_000_000 {
@@ -85,7 +94,7 @@ fn receive(project: &Path, session: &Path, stem: &str) -> Result<Option<Clip>, S
             super::asset_kind("captions")?.max,
         ),
         (
-            "clip.mp4",
+            movie,
             project.join(&src),
             super::asset_kind("video")?.max,
         ),
@@ -192,6 +201,8 @@ fn run(
                 fs::write(session.join(name), text).map_err(|e| e.to_string())?;
             }
         }
+        // Older companions ignore this flag and still return an MP4.
+        fs::write(session.join("supports-webm"), b"1").map_err(|e| e.to_string())?;
         let status = Command::new(python)
             .arg("-B")
             .current_dir(root)
@@ -273,6 +284,8 @@ mod tests {
         fs::create_dir(&p).unwrap();
         for bad in [
             "assets/video/avatar-../secret.mp4",
+            "assets/video/avatar-1-2.webm/..",
+            "assets/video/avatar-1-2.webm.mp4",
             "x.mp4",
             "assets/video/avatar-1-2.mp4/..",
             "assets/video/avatar--2.mp4",
@@ -289,7 +302,10 @@ mod tests {
         assert!(receive(&p, &p, id).is_err());
         assert!(!p.join("avatar-sources/avatar-12-34.osavatar").exists());
         assert!(!p.join("assets/captions/avatar-12-34.vtt").exists());
+        fs::write(r.join("clip.webm"), "transparent").unwrap();
         fs::write(r.join("clip.mp4"), "movie").unwrap();
+        assert!(receive(&p, &p, id).is_err());
+        fs::remove_file(r.join("clip.webm")).unwrap();
         let clip = receive(&p, &p, id).unwrap().unwrap();
         assert_eq!(
             fs::read_to_string(source_path(&p, &clip.src).unwrap()).unwrap(),
@@ -297,6 +313,10 @@ mod tests {
         );
         assert!(receive(&p, &p, id).is_err());
         assert_eq!(fs::read_to_string(p.join(clip.src)).unwrap(), "movie");
+        fs::rename(r.join("clip.mp4"), r.join("clip.webm")).unwrap();
+        let alpha = receive(&p, &p, "avatar-12-35").unwrap().unwrap();
+        assert_eq!(alpha.src, "assets/video/avatar-12-35.webm");
+        assert!(source_path(&p, &alpha.src).unwrap().is_file());
         fs::remove_dir_all(&p).unwrap();
     }
 }

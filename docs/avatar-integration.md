@@ -4,6 +4,11 @@ This Windows development feature uses a separate local OpenStage Avatar installa
 The editor checks for it when it starts. The browser preview, release builds and builds without
 the companion hide these commands. Courses play in the ordinary player without Avatar.
 
+## Transparent presenters
+
+The Windows development host writes a capability marker named `supports-webm` with the value 1 in the session folder.
+Compatible Avatar versions can return a VP9 WebM with the original stock portrait transparency. New transparent videos sit at the bottom of the slide. Editing a previous take preserves its placement. Use a player that can display VP9 alpha. Older companions can still return MP4.
+
 ## Add or revise a video
 
 1. Open an Author project and choose **Insert > Add talking avatar**. Select an unnarrated plain
@@ -51,7 +56,7 @@ unused directory in `OSAVATAR_TEST_DIR`. Use a disposable test build for it.
 
 Author creates a fresh temporary directory. It supplies optional UTF-8 `seed.txt` for a new script, or
 `input.osavatar` and the current `description.txt` for an edit. Avatar finishes a save by placing
-`clip.mp4`, `clip.vtt`, `source.osavatar`, `transcript.txt` and optional `description.txt` in a
+one video (`clip.mp4`, or `clip.webm` for a transparent presenter), `clip.vtt`, `source.osavatar`, `transcript.txt` and optional `description.txt` in a
 `result/` directory. A successful exit without that directory means cancel. On error the slide is unchanged.
 Author checks the active project, uses new filenames, rolls back partial copies and removes the temporary
 directory after the companion exits. The next project save writes the slide changes.

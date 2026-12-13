@@ -27,14 +27,14 @@ export function mayBePublished(rel: string): boolean {
 export function includeCourseAsset(projectDir: string, rel: string, used: ReadonlySet<string>): boolean {
   if (!mayBePublished(rel)) return false;
   if (used.has(rel)) return true;
-  const match = /^assets\/video\/(avatar-\d+-\d+)\.mp4$/.exec(rel)
+  const match = /^assets\/video\/(avatar-\d+-\d+)\.(?:mp4|webm)$/.exec(rel)
     ?? /^assets\/captions\/(avatar-\d+-\d+)\.vtt$/.exec(rel);
   if (!match) return true;
   const stem = match[1]!;
   if (existsSync(path.join(projectDir, "avatar-sources", stem + ".osavatar"))) return false;
   // The source folder can be missing in a copy of the course. Recognise a paired take there too.
-  const other = rel.endsWith(".mp4") ? "captions/" + stem + ".vtt" : "video/" + stem + ".mp4";
-  return !existsSync(path.join(projectDir, "assets", other));
+  const others = rel.endsWith(".vtt") ? ["video/" + stem + ".mp4", "video/" + stem + ".webm"] : ["captions/" + stem + ".vtt"];
+  return !others.some((other) => existsSync(path.join(projectDir, "assets", other)));
 }
 
 /** The asset paths ("assets/...") that the project's own files name: every string value in them that starts with assets/. */

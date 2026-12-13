@@ -369,6 +369,10 @@ h3.os-scenario-heading { font-size: 1.05em; }
 /* ---- media with a transcript, embedded video, credits */
 .os-mediabox { display: flex; flex-direction: column; gap: 8px; overflow: auto; }
 .os-media-inner { flex: 1 1 auto; min-height: 0; width: 100%; background: #000; }
+video.os-avatar-cutout { background: transparent; object-fit: contain; object-position: center bottom; }
+/* Keep the transcript accessible above the presenter, with the torso at the slide edge. */
+.os-mediabox > .os-avatar-cutout { order: 1; }
+.os-stage.os-reflow .os-mediabox > video.os-avatar-cutout { aspect-ratio: 960 / 1192; }
 .os-embed { position: absolute; box-sizing: border-box; display: flex; flex-direction: column; gap: 8px; overflow: auto; }
 .os-embed-frame { flex: 1 1 auto; min-height: 0; width: 100%; border: 0; background: #000; }
 .os-embed-placeholder { flex: 1 1 auto; display: flex; align-items: center; justify-content: center; text-align: center; padding: 16px; background: var(--os-surface, #f4f5f7); color: var(--os-text, #1a1a1a); border: 2px dashed var(--os-muted, #4a4f57); border-radius: 8px; }

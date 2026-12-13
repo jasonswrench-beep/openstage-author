@@ -82,3 +82,16 @@ test("a saved video reopens for editing without another object or a generated de
   reopened.undo();
   assert.equal(reopened.dirty, false);
 });
+
+test("transparent avatars start at the slide baseline and remain editable after moving", () => {
+  const m = fresh();
+  const cutout = { ...clip(4), src: "assets/video/avatar-10-4.webm" };
+  const o = m.applyAvatar(cutout, null)!;
+  assert.equal(m.selectedAvatar, cutout.src);
+  assert.equal(o.geometry.y + o.geometry.height, m.project.stage.height);
+  o.geometry.y = 35;
+  assert.equal(m.applyAvatar(clip(5), cutout.src), o);
+  assert.equal(o.geometry.y, 35);
+  m.undo();
+  assert.equal(m.selectedAvatar, cutout.src);
+});

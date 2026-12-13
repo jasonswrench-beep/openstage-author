@@ -413,7 +413,7 @@ needs captions, a narration script or a non-empty `transcript`, because a transc
 clip needs. The player draws captions as a real `<track kind="captions">`, and a `transcript`, if there is
 one, as a native "Transcript" disclosure under the player, closed until opened. Neither plays on its own.
 
-A talking avatar is an ordinary `video`. Its `content.src` is `assets/video/avatar-<process>-<timestamp>.mp4`
+A talking avatar is an ordinary `video`. Its `content.src` is `assets/video/avatar-<process>-<timestamp>.mp4` or `assets/video/avatar-<process>-<timestamp>.webm`
 and its `content.captions` is `assets/captions/avatar-<process>-<timestamp>.vtt`. Both numbers are decimal.
 The author can supply alt text and the script becomes the transcript. No new object fields are required.
 A separate working copy, `avatar-sources/avatar-<process>-<timestamp>.osavatar`, lets the companion editor

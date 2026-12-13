@@ -37,6 +37,13 @@ test("publishing skips obsolete Avatar takes but keeps referenced files and unre
     rmSync(path.join(dir, source));
     assert.equal(includeCourseAsset(dir, movie, used), false);
     assert.equal(includeCourseAsset(dir, track, used), false);
+    const transparent = movie.replace(".mp4", ".webm");
+    rmSync(path.join(dir, movie));
+    writeFileSync(path.join(dir, transparent), "cutout");
+    assert.equal(includeCourseAsset(dir, transparent, used), false);
+    assert.equal(includeCourseAsset(dir, track, used), false);
+    used.add(transparent);
+    assert.ok(includeCourseAsset(dir, transparent, used));
     used.add(movie);
     used.add(track);
     assert.ok(includeCourseAsset(dir, movie, used));

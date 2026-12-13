@@ -2025,7 +2025,7 @@ export class Model {
     const o = this.object;
     if (!o || o.type !== "video" || o.locked) return null;
     const src = String(o.content["src"] ?? "");
-    return /^assets\/video\/avatar-\d+-\d+\.mp4$/.test(src) ? src : null;
+    return /^assets\/video\/avatar-\d+-\d+\.(?:mp4|webm)$/.test(src) ? src : null;
   }
 
   /** One history step includes the movie and both accessible text tracks. */
@@ -2044,7 +2044,7 @@ export class Model {
       const stage = this.project.stage;
       const height = Math.round(Math.min(stage.height * 0.72, stage.width * 0.6 * 1192 / 960));
       const width = Math.round(height * 960 / 1192);
-      obj.geometry = { ...obj.geometry, x: Math.round(stage.width * 0.96) - width, y: Math.round((stage.height - height) / 2), width, height };
+      obj.geometry = { ...obj.geometry, x: Math.round(stage.width * 0.96) - width, y: clip.src.endsWith(".webm") ? stage.height - height : Math.round((stage.height - height) / 2), width, height };
       obj.name = "Talking avatar";
       layer.objects.push(obj);
       this.sel = { ...this.sel, objectId: obj.id };

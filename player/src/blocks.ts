@@ -98,6 +98,9 @@ export function buildMedia(doc: Document, obj: OSObject, onEnded: (id: string) =
   const media = make(doc, obj.type, "os-media") as HTMLMediaElement;
   media.controls = true;
   media.src = String(obj.content["src"] ?? "");
+  if (obj.type === "video" && /(?:^|\/)avatar-\d+-\d+\.webm$/i.test(String(obj.content["src"]))) {
+    media.classList.add("os-avatar-cutout");
+  }
   media.setAttribute("aria-label", obj.accessibility.altText);
   media.addEventListener("ended", () => onEnded(obj.id));
   const captions = obj.content["captions"];
