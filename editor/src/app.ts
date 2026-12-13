@@ -50,7 +50,7 @@ import { groupBox } from "./group.ts";
 import { ALIGNMENTS } from "./align.ts";
 import { readPassage } from "../../player/src/passage.ts";
 import { extraWordsOf, LIMITS, QUIZ_KINDS, quizKind, type QuestionEdit } from "./questionedit.ts";
-import { clockText, FORMAT_VERSION, Model, narratedName, type Change } from "./model.ts";
+import { clockText, FORMAT_VERSION, Model, narratedName, type Change, type AvatarClip, type AvatarBatch } from "./model.ts";
 import { askNewProject } from "./newproject.ts";
 import { openNarration } from "./narrationdialog.ts";
 import { openTiming } from "./timingdialog.ts";
@@ -3736,10 +3736,13 @@ ${errorText(err)}`);
     const original = replace ? JSON.stringify(selected) : null;
     const previous = replace ? m.selectedAvatar : null;
     if (replace && !previous) return;
+    const targets = replace ? [] : m.avatarTargets();
     const wait = document.createElement("dialog");
     wait.setAttribute("aria-label", "OpenStage Avatar");
     wait.append(h("h2", { text: "OpenStage Avatar" }),
-      h("p", { text: "Choose Save to Author in the Avatar window to return the video, captions and transcript." }),
+      h("p", { text: targets.length
+        ? "Choose Save to Author for one video or Send to slides for a group. Leave a blank line between slide scripts."
+        : "Choose Save to Author in the Avatar window to return the video, captions and transcript." }),
       h("p", { text: "Close Avatar without saving to cancel. You can dismiss this message with Escape. Keep the same slide and layer selected, and leave the video unchanged until it returns." }),
       this.small("Dismiss", "Continue in Author while Avatar is open", () => wait.close()));
     document.body.append(wait);
@@ -3747,13 +3750,27 @@ ${errorText(err)}`);
     try {
       wait.showModal();
       this.updateChrome();
-      const clip = await invoke<{ src: string; captions: string; transcript: string; description?: string | null } | null>("edit_avatar", {
+      const clip = await invoke<AvatarClip | AvatarBatch | null>("edit_avatar", {
+        slides: targets.length ? targets.map(({ number, title, occupied }) => ({ number, title, occupied })) : null,
         dir: m.dir, previous, seed: replace ? null : m.avatarSeed,
         description: replace ? selected?.accessibility.altText ?? "" : null,
       });
       wait.close();
       if (!clip) { this.announce("Avatar closed. Your slide is unchanged."); return; }
-      if (this.model !== m || this.working || m.layer !== layer || (replace && (selected !== m.object || JSON.stringify(selected) !== original)) || !m.applyAvatar(clip, previous)) {
+      const changed = this.model !== m || this.working || m.layer !== layer;
+      if ("clips" in clip) {
+        if (changed || !m.applyAvatarBatch(clip, targets)) {
+          const message = "The destination slides changed or Author is busy. No slides were updated. The videos are in " + m.dir + "/assets/video.";
+          this.announce(message);
+          window.alert(message);
+        } else {
+          const n = clip.clips.length;
+          this.announce("Added " + n + (n === 1 ? " talking avatar." : " talking avatars.") +
+            " Undo removes the whole group. Review placement and accessibility, then save the project.");
+        }
+        return;
+      }
+      if (changed || (replace && (selected !== m.object || JSON.stringify(selected) !== original)) || !m.applyAvatar(clip, previous)) {
         const message = "Author is busy or the selection changed. No slide was updated. The returned video is in " + m.dir + "/" + clip.src;
         this.announce(message);
         window.alert(message);

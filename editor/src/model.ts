@@ -191,6 +191,18 @@ const nextNumber = (ids: string[], prefix: string): number =>
     return m ? Math.max(max, Number(m[1])) : max;
   }, 0) + 1;
 
+export type AvatarClip = { src: string; captions: string; transcript: string; description?: string | null };
+export type AvatarBatch = { clips: AvatarClip[]; size: "Corner" | "Medium" | "Full height"; side: "Left" | "Center" | "Right" };
+const avatarVideo = /^assets\/video\/avatar-\d+-\d+\.(?:mp4|webm)$/;
+
+function setAvatarContent(obj: OSObject, clip: AvatarClip) {
+  obj.content = { ...obj.content, src: clip.src, captions: clip.captions, transcript: buildBody(clip.transcript) };
+  if (typeof clip.description === "string" && clip.description !== obj.accessibility.altText) {
+    obj.accessibility.altText = clip.description;
+    delete obj.accessibility.altSuggestion;
+  }
+}
+
 export class Model {
   readonly dir: string;
   readonly project: Project;
@@ -1168,8 +1180,8 @@ export class Model {
     };
   }
 
-  private placement(id: string) {
-    const objs = this.layer?.objects ?? [];
+  private placement(id: string, layer = this.layer) {
+    const objs = layer?.objects ?? [];
     return {
       id,
       tone: this.tone(),
@@ -2025,21 +2037,62 @@ export class Model {
     const o = this.object;
     if (!o || o.type !== "video" || o.locked) return null;
     const src = String(o.content["src"] ?? "");
-    return /^assets\/video\/avatar-\d+-\d+\.(?:mp4|webm)$/.test(src) ? src : null;
+    return avatarVideo.test(src) ? src : null;
+  }
+
+  /** Snapshot the actual slide order, including locked avatars on any layer. */
+  avatarTargets() {
+    const start = this.docs.findIndex(d => d.id === this.sel.slideId);
+    if (start < 0 || this.layer !== this.slide?.baseLayer) return [];
+    return this.docs.slice(start).map(({ slide }, index) => ({
+      id: slide.id, number: start + index + 1, title: slide.name,
+      occupied: [slide.baseLayer, ...slide.layers].some(l =>
+        l.objects.some(o => o.type === "video" && avatarVideo.test(String(o.content["src"] ?? "")))),
+    }));
+  }
+
+  applyAvatarBatch(batch: AvatarBatch, expected: ReturnType<Model["avatarTargets"]>): boolean {
+    const { clips, size, side } = batch;
+    const targets = this.avatarTargets();
+    if (!clips.length || clips.length > targets.length || new Set(clips.map(c => c.src)).size !== clips.length) return false;
+    for (const [i, clip] of clips.entries()) {
+      const t = targets[i]!, original = expected[i];
+      if (!original || t.occupied || original.occupied || t.id !== original.id || t.number !== original.number ||
+          t.title !== original.title || !avatarVideo.test(clip.src) || !clip.transcript.trim() || !clip.captions) return false;
+    }
+
+    const stage = this.project.stage;
+    const fraction = { Corner: 0.36, Medium: 0.72, "Full height": 1 }[size];
+    const height = Math.round(Math.min(stage.height * fraction, stage.width * 1192 / 960));
+    const width = Math.min(stage.width, Math.round(height * 960 / 1192));
+    const space = stage.width - width;
+    const inset = Math.min(Math.round(stage.width * 0.04), Math.floor(space / 2));
+    const x = side === "Center" ? Math.round(space / 2) : side === "Left" ? inset : space - inset;
+    const alloc = this.allocator();
+    const pending = clips.map((clip, i) => {
+      const layer = this.docs[targets[i]!.number - 1]!.slide.baseLayer;
+      const obj = newMedia("video", this.placement(alloc.object(), layer), clip.src);
+      setAvatarContent(obj, clip);
+      obj.name = "Talking avatar";
+      obj.geometry = { ...obj.geometry, x, y: stage.height - height, width, height };
+      return { obj, layer };
+    });
+    this.record("");
+    for (const { obj, layer } of pending) layer.objects.push(obj);
+    const objectId = pending[0]!.obj.id;
+    this.sel = { ...this.sel, objectId };
+    this.emit({ kind: "structure", objectId });
+    return true;
   }
 
   /** One history step includes the movie and both accessible text tracks. */
-  applyAvatar(clip: { src: string; captions: string; transcript: string; description?: string | null }, previous: string | null): OSObject | null {
+  applyAvatar(clip: AvatarClip, previous: string | null): OSObject | null {
     const layer = this.layer;
     if (!layer || (previous !== null && this.selectedAvatar !== previous)) return null;
     const obj = previous === null ? newMedia("video", this.placement(this.allocator().object()), clip.src) : this.object;
     if (!obj) return null;
     this.record("");
-    obj.content = { ...obj.content, src: clip.src, captions: clip.captions, transcript: buildBody(clip.transcript) };
-    if (typeof clip.description === "string" && clip.description !== obj.accessibility.altText) {
-      obj.accessibility.altText = clip.description;
-      delete obj.accessibility.altSuggestion;
-    }
+    setAvatarContent(obj, clip);
     if (previous === null) {
       const stage = this.project.stage;
       const height = Math.round(Math.min(stage.height * 0.72, stage.width * 0.6 * 1192 / 960));

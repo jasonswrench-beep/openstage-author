@@ -1,5 +1,5 @@
 //! Local development adapter for the separate OpenStage Avatar editor.
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::{
     fs, io,
     path::{Path, PathBuf},
@@ -13,6 +13,46 @@ pub(crate) struct Clip {
     captions: String,
     transcript: String,
     description: Option<String>,
+}
+
+#[derive(Deserialize, Serialize)]
+pub(crate) struct SlideTarget {
+    number: usize,
+    title: String,
+    occupied: bool,
+}
+
+#[derive(Serialize, Deserialize, Debug)]
+pub(crate) enum Size {
+    Corner,
+    Medium,
+    #[serde(rename = "Full height")]
+    FullHeight,
+}
+
+#[derive(Serialize, Deserialize, Debug)]
+pub(crate) enum Side {
+    Left,
+    Center,
+    Right,
+}
+
+#[derive(Deserialize)]
+struct Placement {
+    count: usize,
+    size: Size,
+    side: Side,
+}
+
+#[derive(Serialize, Debug)]
+#[serde(untagged)]
+pub(crate) enum Reply {
+    Single(Clip),
+    Batch {
+        clips: Vec<Clip>,
+        size: Size,
+        side: Side,
+    },
 }
 
 fn source_path(project: &Path, src: &str) -> Result<PathBuf, String> {
@@ -93,11 +133,7 @@ fn receive(project: &Path, session: &Path, stem: &str) -> Result<Option<Clip>, S
             project.join(&captions),
             super::asset_kind("captions")?.max,
         ),
-        (
-            movie,
-            project.join(&src),
-            super::asset_kind("video")?.max,
-        ),
+        (movie, project.join(&src), super::asset_kind("video")?.max),
     ];
     let root = project.canonicalize().map_err(|e| e.to_string())?;
     for (_, path, _) in &files {
@@ -125,6 +161,60 @@ fn receive(project: &Path, session: &Path, stem: &str) -> Result<Option<Clip>, S
         transcript,
         description,
     }))
+}
+
+// A batch supplies only the number of clips and their placement. Paths and
+// filenames always come from Author, just as they do for a single return.
+fn receive_batch(
+    project: &Path,
+    session: &Path,
+    stem: &str,
+    targets: &[SlideTarget],
+) -> Result<Reply, String> {
+    let batch = session.join("batch");
+    let file = batch.join("batch.json");
+    if session.join("result").exists()
+        || fs::metadata(&file).map_err(|e| e.to_string())?.len() > 1024
+    {
+        return Err("Invalid Avatar return.".into());
+    }
+    let plan: Placement = serde_json::from_slice(&fs::read(file).map_err(|e| e.to_string())?)
+        .map_err(|_| "Invalid Avatar placement.")?;
+    if plan.count == 0
+        || plan.count > targets.len()
+        || targets[..plan.count].iter().any(|t| t.occupied)
+    {
+        return Err("Check the starting slide and the number of available slides.".into());
+    }
+
+    let mut clips = Vec::new();
+    let result = (|| {
+        for i in 1..=plan.count {
+            // Keep the two numeric fields used by editable avatar source paths.
+            let id = format!("{stem}{i:07}");
+            let clip = receive(project, &batch.join(i.to_string()), &id)?
+                .ok_or_else(|| format!("Avatar clip {i} is missing."))?;
+            clips.push(clip);
+        }
+        current(project)
+    })();
+    if let Err(e) = result {
+        // receive() already rolls back an incomplete clip. Only remove files
+        // successfully created by this invocation for the preceding clips.
+        for clip in clips {
+            let _ = fs::remove_file(project.join(&clip.src));
+            let _ = fs::remove_file(project.join(&clip.captions));
+            if let Ok(path) = source_path(project, &clip.src) {
+                let _ = fs::remove_file(path);
+            }
+        }
+        return Err(e);
+    }
+    Ok(Reply::Batch {
+        clips,
+        size: plan.size,
+        side: plan.side,
+    })
 }
 
 fn current(project: &Path) -> Result<(), String> {
@@ -165,7 +255,8 @@ fn run(
     previous: Option<String>,
     seed: Option<String>,
     description: Option<String>,
-) -> Result<Option<Clip>, String> {
+    slides: Option<Vec<SlideTarget>>,
+) -> Result<Option<Reply>, String> {
     current(project)?;
     let (root, python) = installation()?;
     let stamp = SystemTime::now()
@@ -176,6 +267,15 @@ fn run(
     let session = std::env::temp_dir().join(&stem);
     fs::create_dir(&session).map_err(|e| e.to_string())?;
     let result = (|| {
+        let targets = slides
+            .filter(|s| !s.is_empty() && previous.is_none())
+            .unwrap_or_default();
+        if !targets.is_empty() {
+            let data = serde_json::to_vec(&targets).map_err(|e| e.to_string())?;
+            if data.len() <= 2_000_000 {
+                fs::write(session.join("slides.json"), data).map_err(|e| e.to_string())?;
+            }
+        }
         if let Some(src) = previous {
             let path = source_path(project, &src)?;
             if !path.is_file() {
@@ -215,7 +315,10 @@ fn run(
             return Err("Avatar closed unexpectedly. Your slide is unchanged.".into());
         }
         current(project)?;
-        receive(project, &session, &stem)
+        if session.join("batch").exists() {
+            return receive_batch(project, &session, &stem, &targets).map(Some);
+        }
+        Ok(receive(project, &session, &stem)?.map(Reply::Single))
     })();
     let _ = fs::remove_dir_all(&session);
     result
@@ -227,10 +330,13 @@ pub(crate) async fn edit_avatar(
     previous: Option<String>,
     seed: Option<String>,
     description: Option<String>,
-) -> Result<Option<Clip>, String> {
-    tauri::async_runtime::spawn_blocking(move || run(Path::new(&dir), previous, seed, description))
-        .await
-        .map_err(|e| e.to_string())?
+    slides: Option<Vec<SlideTarget>>,
+) -> Result<Option<Reply>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        run(Path::new(&dir), previous, seed, description, slides)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[cfg(test)]
@@ -245,17 +351,23 @@ mod tests {
         fs::create_dir(&p).unwrap();
         fs::write(p.join("project.json"), "{}").unwrap();
         *crate::OPEN_PROJECT.lock().unwrap() = Some(p.clone());
-        let first = run(&p, None, Some("Selected slide text".into()), None)
+        let Reply::Single(first) = run(&p, None, Some("Selected slide text".into()), None, None)
             .unwrap()
-            .unwrap();
-        let second = run(
+            .unwrap()
+        else {
+            panic!()
+        };
+        let Reply::Single(second) = run(
             &p,
             Some(first.src.clone()),
             None,
             Some("Aisyah presents the lesson.".into()),
+            None,
         )
         .unwrap()
-        .unwrap();
+        .unwrap() else {
+            panic!()
+        };
         assert_ne!(first.src, second.src);
         assert_ne!(first.transcript, second.transcript);
         for clip in [&first, &second] {
@@ -271,6 +383,84 @@ mod tests {
         )
         .unwrap();
     }
+    fn targets() -> Vec<SlideTarget> {
+        (2..=3)
+            .map(|number| SlideTarget {
+                number,
+                title: format!("Lesson {number}"),
+                occupied: false,
+            })
+            .collect()
+    }
+
+    #[test]
+    #[ignore = "Requires scripted local Avatar test harness and a new disposable project"]
+    fn native_batch() {
+        let p = PathBuf::from(std::env::var("OSAVATAR_TEST_DIR").unwrap());
+        assert!(p.is_absolute() && !p.exists());
+        fs::create_dir(&p).unwrap();
+        fs::write(p.join("project.json"), "{}").unwrap();
+        *crate::OPEN_PROJECT.lock().unwrap() = Some(p.clone());
+        let reply = run(&p, None, None, None, Some(targets())).unwrap().unwrap();
+        let Reply::Batch {
+            ref clips,
+            size: Size::FullHeight,
+            side: Side::Left,
+        } = reply
+        else {
+            panic!()
+        };
+        assert_eq!(clips.len(), 2);
+        assert_ne!(clips[0].src, clips[1].src);
+        for clip in clips {
+            assert!(clip.src.ends_with(".webm"));
+            assert!(source_path(&p, &clip.src).unwrap().is_file());
+            assert!(fs::metadata(p.join(&clip.src)).unwrap().len() > 5000);
+            let cues = fs::read_to_string(p.join(&clip.captions)).unwrap();
+            assert!(clip.transcript.lines().all(|line| cues.contains(line)));
+        }
+        fs::write(
+            p.with_extension("json"),
+            serde_json::to_vec(&reply).unwrap(),
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn batch_rolls_back_on_missing_second_video() {
+        let p = std::env::temp_dir().join(format!(
+            "osavatar-batch-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let batch = p.join("batch");
+        for i in ["1", "2"] {
+            let r = batch.join(i).join("result");
+            fs::create_dir_all(&r).unwrap();
+            for name in ["clip.vtt", "source.osavatar", "transcript.txt"] {
+                fs::write(r.join(name), "example").unwrap();
+            }
+        }
+        fs::write(batch.join("1/result/clip.mp4"), "example").unwrap();
+        fs::write(
+            batch.join("batch.json"),
+            r#"{"count":2,"size":"Corner","side":"Center"}"#,
+        )
+        .unwrap();
+        let mut slides = targets();
+        slides[1].occupied = true;
+        assert!(receive_batch(&p, &p, "avatar-1-2", &slides).is_err());
+        assert!(!p.join("avatar-sources").exists());
+        assert!(receive_batch(&p, &p, "avatar-1-2", &targets()).is_err());
+        for dir in ["assets/video", "assets/captions", "avatar-sources"] {
+            assert_eq!(fs::read_dir(p.join(dir)).unwrap().count(), 0);
+        }
+        fs::remove_dir_all(p).unwrap();
+    }
+
     #[test]
     fn paths_and_rollback() {
         let p = std::env::temp_dir().join(format!(

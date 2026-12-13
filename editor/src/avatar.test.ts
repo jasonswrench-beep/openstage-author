@@ -95,3 +95,83 @@ test("transparent avatars start at the slide baseline and remain editable after 
   m.undo();
   assert.equal(m.selectedAvatar, cutout.src);
 });
+
+function lesson() {
+  const m = fresh();
+  const first = m.addSlide();
+  m.addSlide();
+  m.addObject("text");
+  m.selectSlide(first.id);
+  return m;
+}
+
+const batch = { clips: [1, 2].map(i => ({ ...clip(i), src: clip(i).src.replace(".mp4", ".webm"), description: "A presenter" })),
+  size: "Full height" as const, side: "Left" as const };
+
+test("a batch starts on the selected slide with distinct editable clips and one undo", () => {
+  const m = lesson();
+  const before = JSON.stringify(m.slides);
+  const targets = m.avatarTargets();
+  assert.deepEqual(targets.map(t => t.number), [2, 3]);
+  assert.ok(m.applyAvatarBatch(batch, targets));
+  const videos = m.slides.flatMap(s => s.baseLayer.objects.filter(o => o.type === "video"));
+  assert.equal(videos.length, 2);
+  assert.notEqual(videos[0]!.id, videos[1]!.id);
+  assert.equal(m.selectedAvatar, batch.clips[0]!.src);
+  for (const [i, video] of videos.entries()) {
+    assert.equal(m.slides[i + 1]!.baseLayer.objects.at(-1), video);
+    assert.equal(video.content["captions"], batch.clips[i]!.captions);
+    assert.equal(video.accessibility.altText, "A presenter");
+    assert.match(String(video.content["transcript"]), /&lt;/);
+    assert.equal(video.geometry.y, 0);
+    assert.equal(video.geometry.height, m.project.stage.height);
+    assert.equal(video.geometry.x, Math.round(m.project.stage.width * 0.04));
+  }
+  const after = JSON.stringify(m.slides);
+  m.undo();
+  assert.equal(JSON.stringify(m.slides), before);
+  m.redo();
+  assert.equal(JSON.stringify(m.slides), after);
+  m.selectObject(videos[0]!.id);
+  const saved = m.object!.geometry;
+  assert.ok(m.applyAvatar(clip(5), batch.clips[0]!.src));
+  assert.deepEqual(m.object!.geometry, saved);
+  assert.equal(m.slides[2]!.baseLayer.objects.at(-1)!.content["src"], batch.clips[1]!.src);
+});
+
+test("a stale, occupied or missing destination prevents every insertion", () => {
+  const m = lesson();
+  const first = m.slide!.id;
+  const targets = m.avatarTargets();
+  m.selectSlide(targets[1]!.id);
+  assert.equal(m.applyAvatarBatch(batch, m.avatarTargets()), false);
+  m.addLayer();
+  assert.deepEqual(m.avatarTargets(), []);
+  m.applyAvatar(clip(7), null)!.locked = true;
+  m.selectSlide(first);
+  assert.ok(m.avatarTargets()[1]!.occupied);
+  const before = JSON.stringify(m.slides);
+  assert.equal(m.applyAvatarBatch(batch, targets), false);
+  assert.equal(JSON.stringify(m.slides), before);
+  const changed = lesson();
+  changed.moveSlide(targets[1]!.id, -1);
+  changed.selectSlide(first);
+  assert.equal(changed.applyAvatarBatch(batch, targets), false);
+  assert.equal(changed.applyAvatarBatch({ ...batch, clips: batch.clips.slice(0, 1) }, targets), false);
+});
+
+test("bottom placements fit the stage and preserve the portrait aspect ratio", () => {
+  for (const size of ["Corner", "Medium", "Full height"] as const) {
+    for (const side of ["Left", "Center", "Right"] as const) {
+      const m = lesson();
+      if (size === "Full height") m.project.stage.width = 320;
+      assert.ok(m.applyAvatarBatch({ ...batch, size, side }, m.avatarTargets()));
+      const { x, y, height, width } = m.object!.geometry;
+      const stage = m.project.stage;
+      assert.equal(y + height, stage.height);
+      assert.ok(x >= 0 && x + width <= stage.width && y >= 0);
+      assert.ok(Math.abs(width - height * 960 / 1192) <= 1);
+      if (side === "Center") assert.ok(Math.abs(2 * x + width - stage.width) <= 1);
+    }
+  }
+});

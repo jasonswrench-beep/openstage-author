@@ -23,6 +23,19 @@ The toolbar and Insert menu work with the keyboard. Escape or Dismiss closes the
 It leaves Avatar open. Keep the same layer selected and the original video unchanged. If the target changes,
 Author leaves the slide alone and reports where it saved the returned media. Only one edit runs at a time.
 
+## Send one script to consecutive slides
+
+1. Select the base layer of the first destination slide and choose **Insert > Add talking avatar**.
+2. Leave a blank line between slide scripts. Choose **Send to slides** in a compatible Avatar window.
+3. Review slide numbers and titles. Choose Corner (36%), Medium (72%) or Full height and a horizontal position.
+   Each video rests on the bottom edge and scales down to fit narrow stages.
+4. Choose **Send to Author**. Save the project after reviewing each slide. One Undo removes the group.
+   Each video has its own source, so **Edit avatar video** updates just that slide.
+
+The slides must already exist. A talking avatar on any destination layer, even a locked one, blocks the group.
+Other objects remain in place. Check for overlap and competing audio. Keep the destination order and names
+unchanged while Avatar is open. Author checks them again before inserting anything.
+
 ## Keep a working copy
 
 Back up the whole project including `avatar-sources/`. Someone with that folder may be able to recover
@@ -57,6 +70,11 @@ unused directory in `OSAVATAR_TEST_DIR`. Use a disposable test build for it.
 Author creates a fresh temporary directory. It supplies optional UTF-8 `seed.txt` for a new script, or
 `input.osavatar` and the current `description.txt` for an edit. Avatar finishes a save by placing
 one video (`clip.mp4`, or `clip.webm` for a transparent presenter), `clip.vtt`, `source.osavatar`, `transcript.txt` and optional `description.txt` in a
-`result/` directory. A successful exit without that directory means cancel. On error the slide is unchanged.
+`result/` directory. A successful exit without a result or batch means cancel. On error the slide is unchanged.
 Author checks the active project, uses new filenames, rolls back partial copies and removes the temporary
 directory after the companion exits. The next project save writes the slide changes.
+On a new base-layer insertion Author can also supply `slides.json`, an ordered list of slide numbers,
+titles and occupancy flags starting at the current slide. A companion may return a completed `batch/`
+directory instead of the single result. The file `batch/batch.json` contains count, size and side.
+Numbered folders starting at `batch/1/result/` follow the single-clip format. Author assigns the paths,
+checks each clip and rolls back earlier copies if a later clip fails. The slide update uses one undo step.
