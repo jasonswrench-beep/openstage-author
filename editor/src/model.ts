@@ -12,7 +12,7 @@ import type { PartTiming, Bank, CaptureBase, CaptureProvenance, Character, Certi
 import { INPUT_VARIABLE_TYPE, stepDecimals, TEXT_LIMIT, TEXT_MAX_LINES, textLines, textMaxLength } from "../../player/src/inputs.ts";
 import { cloneTheme, DEFAULT_THEME } from "./themes.ts";
 import { isExcluded } from "../../player/src/exclude.ts";
-import { BLOCK_SIZES, buildActivation, buildBody, defaultValueFor, eventsFor, operatorsFor, parseVideoAddress, readRules, writeRules, type Rule, type RuleAction, type RuleItem, isCourseAction, buildSimpleText, isFontValue, isHexColor, readActivation, type Activation, type SimpleText, type TextBlock } from "./content.ts";
+import { BLOCK_SIZES, buildActivation, buildBody, parseBody, parseSimpleText, defaultValueFor, eventsFor, operatorsFor, parseVideoAddress, readRules, writeRules, type Rule, type RuleAction, type RuleItem, isCourseAction, buildSimpleText, isFontValue, isHexColor, readActivation, type Activation, type SimpleText, type TextBlock } from "./content.ts";
 import { isPictureBox, box, BUBBLE_LOOK, BUBBLE_TEXT_COLOR, buildLayoutSlide, buildQuiz, defaultMarker, emptyLayer, emptySlide, interactionById, inputById, layOut, newDownload, newEmbed, newTimer, newInput, newMedia, newInteraction, newInteractionItem, newObject, newScenario, newIcon, newNavigationButton, navigationButtonById, slugOf, SLIDE_LAYOUTS, textRole, toneOf, type Alloc, type NewKind, type QuizType } from "./factory.ts";
 import { colorRef, contrastOf } from "./colors.ts";
 import { ANNOUNCE_MAX, canHaveLooks, editableLook, isReadyLook, looksOf as looksInfoOf, lookLabel, lookNameProblem, type LookField, type LookInfo } from "./looks.ts";
@@ -2010,6 +2010,47 @@ export class Model {
     this.record("");
     this.assets = this.assets.filter((a) => a.path !== path);
     this.emit({ kind: "content" });
+  }
+
+  /** A one-time plain text copy. A narrated object keeps its existing audio and script. */
+  get avatarSeed(): string | null {
+    const o = this.object;
+    if (!o || o.narration || (o.type !== "text" && o.type !== "scrollingText")) return null;
+    const html = String(o.content["html"] ?? "");
+    const text = parseSimpleText(html)?.text ?? parseBody(html);
+    return text?.trim() || null;
+  }
+
+  get selectedAvatar(): string | null {
+    const o = this.object;
+    if (!o || o.type !== "video" || o.locked) return null;
+    const src = String(o.content["src"] ?? "");
+    return /^assets\/video\/avatar-\d+-\d+\.mp4$/.test(src) ? src : null;
+  }
+
+  /** One history step includes the movie and both accessible text tracks. */
+  applyAvatar(clip: { src: string; captions: string; transcript: string; description?: string | null }, previous: string | null): OSObject | null {
+    const layer = this.layer;
+    if (!layer || (previous !== null && this.selectedAvatar !== previous)) return null;
+    const obj = previous === null ? newMedia("video", this.placement(this.allocator().object()), clip.src) : this.object;
+    if (!obj) return null;
+    this.record("");
+    obj.content = { ...obj.content, src: clip.src, captions: clip.captions, transcript: buildBody(clip.transcript) };
+    if (typeof clip.description === "string" && clip.description !== obj.accessibility.altText) {
+      obj.accessibility.altText = clip.description;
+      delete obj.accessibility.altSuggestion;
+    }
+    if (previous === null) {
+      const stage = this.project.stage;
+      const height = Math.round(Math.min(stage.height * 0.72, stage.width * 0.6 * 1192 / 960));
+      const width = Math.round(height * 960 / 1192);
+      obj.geometry = { ...obj.geometry, x: Math.round(stage.width * 0.96) - width, y: Math.round((stage.height - height) / 2), width, height };
+      obj.name = "Talking avatar";
+      layer.objects.push(obj);
+      this.sel = { ...this.sel, objectId: obj.id };
+    }
+    this.emit({ kind: previous === null ? "structure" : "content", objectId: obj.id });
+    return obj;
   }
 
   /** Add a video or audio file that is already in the project's assets, and select it. */

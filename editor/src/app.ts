@@ -31,6 +31,7 @@ import { askText } from "./textprompt.ts";
 import { openPublishStyle } from "./publishstyledialog.ts";
 import { askAccessibilityBlockers } from "./a11yblockers.ts";
 import { openInteractiveVideo } from "./interactivevideodialog.ts";
+import { invoke } from "@tauri-apps/api/core";
 import { openPresenter } from "./presenterdialog.ts";
 import type { PresenterAddon } from "./backend.ts";
 import { dateText, nextVersion, type NameValues } from "./publishstyle.ts";
@@ -211,6 +212,9 @@ export class App {
   private readonly recordingChip: HTMLButtonElement;
   private readonly undoBtn: HTMLButtonElement;
   private readonly redoBtn: HTMLButtonElement;
+  private readonly avatarAvailable: boolean;
+  private avatarPending = false;
+  private readonly avatarBtn: HTMLButtonElement;
   private readonly previewBtn: HTMLButtonElement;
   private readonly publishBtn: HTMLButtonElement;
   /** Opens the command search (Ctrl+K). It looks like a box to type in, as the search does in other programs' title bars. */
@@ -266,7 +270,8 @@ export class App {
   /** The Presenter add-on, when it is installed and may be used (docs/presenter.md). Insert > Presenter is there only then. */
   private readonly presenterAddon: PresenterAddon | null;
 
-  constructor(root: HTMLElement, options: { presenter?: PresenterAddon | null } = {}) {
+  constructor(root: HTMLElement, options: { presenter?: PresenterAddon | null; avatar?: boolean } = {}) {
+    this.avatarAvailable = options.avatar === true;
     this.presenterAddon = options.presenter ?? null;
     this.root = root;
     this.announcer = h("div", { class: "sr-only", role: "status", "aria-live": "polite" });
@@ -278,6 +283,7 @@ export class App {
     this.saveBtn = this.barButton("Save", "save", "Save changes (Ctrl+S)", () => void this.save());
     this.undoBtn = this.barButton("Undo", "undo-2", "Undo the last change (Ctrl+Z)", () => this.undo());
     this.redoBtn = this.barButton("Redo", "redo-2", "Redo (Ctrl+Y)", () => this.redo());
+    this.avatarBtn = this.barButton("Add talking avatar", "user-round", "Choose a talking head, voice and script in OpenStage Avatar", () => void this.editAvatar(!!this.model?.selectedAvatar));
     this.previewBtn = this.barButton("Preview", "monitor-play", "See the course in your browser as it is now, saved or not (Ctrl+P)", () => void this.preview());
     this.publishBtn = this.barButton("Publish", "upload", "Make packages for your LMS: SCORM 1.2, SCORM 2004 and xAPI (Ctrl+Shift+P)", () => void this.publish());
     this.publishBtn.classList.add("primary");
@@ -301,7 +307,7 @@ export class App {
     const brand = h("div", { class: "brand" },
       h("img", { class: "brand-mark", src: "brand-author.svg", alt: "", width: 28, height: 28 }),
       h("h1", {}, h("span", { class: "brand-name", text: "OpenStage" }), " ", h("span", { class: "brand-product", text: "Author" })));
-    const quick = h("div", { class: "quick-actions", role: "group", "aria-label": "Main actions" }, this.undoBtn, this.redoBtn, this.saveBtn, this.previewBtn, this.publishBtn);
+    const quick = h("div", { class: "quick-actions", role: "group", "aria-label": "Main actions" }, this.undoBtn, this.redoBtn, this.saveBtn, ...(this.avatarAvailable ? [this.avatarBtn] : []), this.previewBtn, this.publishBtn);
     const header = h("header", { class: "topbar" },
       h("div", { class: "shell" }, brand, h("div", { class: "doc" }, this.docTitle, this.saveState), this.searchBtn, this.recordingChip, quick),
       h("div", { class: "menu-row" }, this.menuBar.element));
@@ -332,7 +338,7 @@ export class App {
 
     // Objects
     this.objectList = h("ul", { class: "item-list", role: "list" });
-    this.objectAddBtn = menuButton(document, { id: "objects-add", text: "Add", name: "Add an object", icon: "plus", title: "Add an object to the layer being edited", entries: () => [this.c.insertGallery, "-", ...this.c.addObjects] }).button;
+    this.objectAddBtn = menuButton(document, { id: "objects-add", text: "Add", name: "Add an object", icon: "plus", title: "Add an object to the layer being edited", entries: () => [this.c.insertGallery, ...(this.avatarAvailable ? [this.c.addAvatar] : []), "-", ...this.c.addObjects] }).button;
     this.objectMoreBtn = menuButton(document, { id: "objects-more", name: "More for the selected objects", icon: "ellipsis", entries: () => this.objectMenuEntries() }).button;
     const objects = h("section", { class: "panel objects", "aria-labelledby": "objects-h" },
       h("div", { class: "panel-head" }, h("h2", { id: "objects-h", text: "Objects" }), h("div", { class: "panel-actions" }, this.objectAddBtn, this.objectMoreBtn)),
@@ -485,6 +491,8 @@ export class App {
       addObjects: ADD_MENU.map((k): MenuCommand => ({ label: k.label, icon: insertIcons[k.value], title: "Add this to the layer being edited", run: () => void this.addObject(k.value), enabled: open })),
       recordScreen: cmd({ label: "Record the screen (OpenScreen)...", icon: "video", title: "Record the screen, and check that this computer is ready to record", run: () => void this.openRecorderDialog() }),
       game: cmd({ label: "Game...", icon: "gamepad-2", title: "Add a ready-made game after this slide: a quiz board, a prize ladder, an escape room or an order challenge", run: () => void this.addSlide("games"), enabled: open }),
+      addAvatar: cmd({ label: "Add talking avatar...", title: "Choose a talking head, voice and script in OpenStage Avatar", icon: "user-round", run: () => void this.editAvatar(false), enabled: () => this.avatarAvailable && !this.avatarPending && Boolean(this.model?.layer) }),
+      editAvatar: cmd({ label: "Edit avatar video...", title: "Reopen the selected avatar and update its video, captions and transcript", icon: "user-round", run: () => void this.editAvatar(true), enabled: () => this.avatarAvailable && !this.avatarPending && Boolean(this.model?.selectedAvatar) }),
       presenter: cmd({ label: "Presenter...", icon: "user-round", title: "A presenter speaks the narration of a text on this slide, made into a video. With a presenter clip chosen, make it again when its words have changed", run: () => void this.editPresenter(), enabled: () => Boolean(this.model?.slide) }),
       interactiveVideo: cmd({ label: "Interactive video...", icon: "clapperboard", title: "Choose a video on the slide first. Add questions, hotspots, chapters and choices at moments in it", run: () => void this.editInteractiveVideo(), enabled: () => this.model?.object?.type === "video" }),
       quizFromFile: cmd({ label: "Quiz from a spreadsheet...", icon: "sheet", title: "Make a slide for each question in a spreadsheet saved as a CSV file, after this slide. Tick the test bank box there to show each learner only some of them", run: () => void this.addQuestionsFromFile("quiz"), enabled: open }),
@@ -537,7 +545,7 @@ export class App {
         c.preview, c.publish, c.publishStyle, c.a11yBlockers,
       ] },
       { id: "edit", label: "Edit", items: [c.undo, c.redo, "-", c.editText, "-", ...this.objectEntries()] },
-      { id: "insert", label: "Insert", items: [c.insertGallery, "-", ...c.addObjects, "-", c.recordScreen, c.game, c.quizFromFile, c.interactiveVideo, ...(this.presenterAddon ? [c.presenter] : [])] },
+      { id: "insert", label: "Insert", items: [c.insertGallery, ...(this.avatarAvailable ? [c.addAvatar, c.editAvatar] : []), "-", ...c.addObjects, "-", c.recordScreen, c.game, c.quizFromFile, c.interactiveVideo, ...(this.presenterAddon ? [c.presenter] : [])] },
       { id: "slide", label: "Slide", items: [
         c.newSlide, c.duplicateSlide, c.changeLayout, c.slideUp, c.slideDown, c.deleteSlide, "-",
         c.goToSlide, c.newSection, c.moveToSection, c.renameSection, c.sortSection, c.sectionUp, c.sectionDown, c.removeSection, "-",
@@ -559,7 +567,7 @@ export class App {
   }
 
   private objectMenuEntries(): MenuEntry[] {
-    return [this.c.editText, "-", ...this.objectEntries()];
+    return [this.c.editText, ...(this.avatarAvailable && this.model?.selectedAvatar ? [this.c.editAvatar] : []), "-", ...this.objectEntries()];
   }
 
   /** A right-click on the canvas where there is nothing: paste, select all, or add something. */
@@ -2590,7 +2598,8 @@ ${errorText(err)}`);
     this.setEnabled(remove, captions !== "");
     const transcript = parseBody(String(o.content["transcript"] ?? ""));
     return [h("fieldset", {}, h("legend", { text: o.type === "video" ? "Video" : "Audio" }),
-      h("p", { class: "note", text: `File: ${String(o.content["src"] ?? "")}` }),
+      ...(this.avatarAvailable && !this.avatarPending && m.selectedAvatar && o.id === m.object?.id ? [this.small("Edit avatar video...", "Revise the script, presenter or voice in Avatar", () => void this.editAvatar(true))] : []),
+      h("p", { class: "note", text: "File: " + String(o.content["src"] ?? "") }),
       h("p", { class: "note", id: "caption-state", text: captions ? `Captions: ${captions}` : "Captions: none" }),
       h("div", { class: "btn-row" }, write, choose, remove),
       transcript === null
@@ -2956,6 +2965,13 @@ ${errorText(err)}`);
     this.setEnabled(this.saveBtn, !!m?.dirty);
     this.setEnabled(this.undoBtn, !!m?.canUndo);
     this.setEnabled(this.redoBtn, !!m?.canRedo);
+    if (this.avatarAvailable) {
+      this.setEnabled(this.avatarBtn, !this.avatarPending && !!m?.layer && !this.working);
+      const avatarAction = m?.selectedAvatar ? "Edit avatar video" : "Add talking avatar";
+      this.avatarBtn.lastElementChild!.textContent = avatarAction;
+      this.avatarBtn.setAttribute("aria-label", avatarAction);
+      this.avatarBtn.title = m?.avatarSeed ? "Start an avatar script with a copy of the selected text" : avatarAction + " in OpenStage Avatar";
+    }
     this.setEnabled(this.previewBtn, !!m && !this.working);
     this.setEnabled(this.publishBtn, !!m && !this.working);
     this.statusSave.textContent = !m ? "No project open" : m.dirty ? "Unsaved changes" : "All changes saved";
@@ -3710,6 +3726,52 @@ ${errorText(err)}`);
     }
     await openInteractiveVideo(m, video.id, (msg) => this.announce(msg));
     this.afterDialog("insert");
+  }
+
+  private async editAvatar(replace: boolean): Promise<void> {
+    const m = this.model;
+    if (!this.avatarAvailable || !m?.layer || this.working || this.avatarPending) return;
+    const layer = m.layer;
+    const selected = m.object;
+    const original = replace ? JSON.stringify(selected) : null;
+    const previous = replace ? m.selectedAvatar : null;
+    if (replace && !previous) return;
+    const wait = document.createElement("dialog");
+    wait.setAttribute("aria-label", "OpenStage Avatar");
+    wait.append(h("h2", { text: "OpenStage Avatar" }),
+      h("p", { text: "Choose Save to Author in the Avatar window to return the video, captions and transcript." }),
+      h("p", { text: "Close Avatar without saving to cancel. You can dismiss this message with Escape. Keep the same slide and layer selected, and leave the video unchanged until it returns." }),
+      this.small("Dismiss", "Continue in Author while Avatar is open", () => wait.close()));
+    document.body.append(wait);
+    this.avatarPending = true;
+    try {
+      wait.showModal();
+      this.updateChrome();
+      const clip = await invoke<{ src: string; captions: string; transcript: string; description?: string | null } | null>("edit_avatar", {
+        dir: m.dir, previous, seed: replace ? null : m.avatarSeed,
+        description: replace ? selected?.accessibility.altText ?? "" : null,
+      });
+      wait.close();
+      if (!clip) { this.announce("Avatar closed. Your slide is unchanged."); return; }
+      if (this.model !== m || this.working || m.layer !== layer || (replace && (selected !== m.object || JSON.stringify(selected) !== original)) || !m.applyAvatar(clip, previous)) {
+        const message = "Author is busy or the selection changed. No slide was updated. The returned video is in " + m.dir + "/" + clip.src;
+        this.announce(message);
+        window.alert(message);
+        return;
+      }
+      this.announce(replace ? "Avatar video, captions and transcript updated. Save your project to keep the change." :
+        "Talking avatar added with captions and transcript. Review its placement and accessibility, then save the project.");
+    } catch (err) {
+      wait.close();
+      const message = "Could not return the avatar. " + errorText(err);
+      this.announce(message);
+      window.alert(message);
+    } finally {
+      wait.remove();
+      this.avatarPending = false;
+      this.updateChrome();
+      this.afterDialog("insert");
+    }
   }
 
   /** Insert > Presenter: a presenter speaks a narration, made into a video on the slide (presenterdialog.ts), or a clip made before is made again. */

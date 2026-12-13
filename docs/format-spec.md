@@ -413,6 +413,13 @@ needs captions, a narration script or a non-empty `transcript`, because a transc
 clip needs. The player draws captions as a real `<track kind="captions">`, and a `transcript`, if there is
 one, as a native "Transcript" disclosure under the player, closed until opened. Neither plays on its own.
 
+A talking avatar is an ordinary `video`. Its `content.src` is `assets/video/avatar-<process>-<timestamp>.mp4`
+and its `content.captions` is `assets/captions/avatar-<process>-<timestamp>.vtt`. Both numbers are decimal.
+The author can supply alt text and the script becomes the transcript. No new object fields are required.
+A separate working copy, `avatar-sources/avatar-<process>-<timestamp>.osavatar`, lets the companion editor
+reopen the script and settings. Keep that folder with the original project. It can include a personal portrait.
+The player needs only the video and text tracks. See [Editing a talking avatar](avatar-integration.md).
+
 A captions file may carry a WebVTT `NOTE` block that says nobody has checked it yet: "Times estimated from a script and not yet checked.", "Words and times made by speech recognition and not yet checked.", or "Times set by listening to the
 voice with speech recognition and not yet checked." Players ignore `NOTE` blocks, so the captions play as usual; the editor reads the note back so the warning is still there when the captions are opened again, and removes it when the
 author says they have checked. It is not part of the project schema and the validator does not look at it.
@@ -521,8 +528,11 @@ A timer is a control (it holds buttons), so it needs a tab order of 1 or more, a
 
 ### Assets and credits
 
-Everything a project uses is kept under `assets/`, and all of it is copied into the published folder and the
-SCORM package. `assets.json` is an optional record of where assets came from:
+Media for playback is kept under `assets/`. The publisher copies course assets into the published folder and
+the SCORM package. Unused talking avatar takes remain in the project for Undo. The publisher recognises a take
+by the matching working copy or the matching pair of video and captions filenames and copies only referenced
+files from those takes. It excludes `avatar-sources/` and `.osavatar` files even when an editable copy is requested.
+`assets.json` is an optional record of where assets came from:
 
 ```json
 {

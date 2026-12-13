@@ -41,7 +41,7 @@ import { courseActivityId } from "./src/xapi.ts";
 import type { CoursePackage, NarrationAsset, Project, Slide, Theme } from "./src/types.ts";
 import { creditsInUse, mergeCredits, narrationCredits } from "./src/credits.ts";
 import { isExcluded } from "./src/exclude.ts";
-import { editableCopyFiles, mayBePublished } from "./src/sourcecopy.ts";
+import { editableCopyFiles, includeCourseAsset, referencedAssets } from "./src/sourcecopy.ts";
 import { publishedPackage } from "./src/published.ts";
 import { policyMetaTag } from "./src/csp.ts";
 import { parseHosts } from "./src/lrshosts.ts";
@@ -244,11 +244,13 @@ rmSync(outDir, { recursive: true, force: true });
 mkdirSync(outDir, { recursive: true });
 if (existsSync(path.join(projectDir, "assets"))) {
   // Hidden files and folders, recordings and the files operating systems leave in folders stay out, as do the empty .gitkeep placeholders.
+  // Avatar keeps earlier takes in the working project for Undo. Only publish referenced versions.
+  const used = new Set(referencedAssets([JSON.stringify(pkg)]));
   cpSync(path.join(projectDir, "assets"), path.join(outDir, "assets"), {
     recursive: true,
     filter: (src) => {
       const rel = path.relative(projectDir, src).split(path.sep).join("/");
-      return rel === "assets" || mayBePublished(rel);
+      return rel === "assets" || includeCourseAsset(projectDir, rel, used);
     },
   });
 }

@@ -4,10 +4,11 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { editableCopyFiles, mayBePublished, referencedAssets } from "./sourcecopy.ts";
+import { editableCopyFiles, includeCourseAsset, mayBePublished, referencedAssets } from "./sourcecopy.ts";
 
 test("hidden, reserved, recording and operating-system paths are never published", () => {
   for (const rel of [
+    "avatar-sources/avatar-1-2.osavatar", "assets/video/private.OSAVATAR", "assets/Avatar-Sources/source.json",
     "", ".git/config", "assets/.git/HEAD", ".openstage-backup/project.json", ".cache/narration/a.wav", "assets/images/.gitkeep",
     "captures/take-1/events.jsonl", "assets/captures/take-1/frame.png", "assets/Capture/x.png", "assets/events.jsonl", "recording/EVENTS.JSONL",
     "desktop.ini", "assets/images/Thumbs.db", "assets/ehthumbs.db", "assets/.DS_Store", "assets//x.png", "assets/./x.png", "assets/../x.png",
@@ -17,6 +18,32 @@ test("hidden, reserved, recording and operating-system paths are never published
   }
   for (const rel of ["project.json", "slides/slide-001.json", "assets/images/maya.png", "assets/audio/intro.wav", "assets/images/desktop.ini.png", "assets/captured.png"]) {
     assert.equal(mayBePublished(rel), true, rel);
+  }
+});
+
+test("publishing skips obsolete Avatar takes but keeps referenced files and unrelated videos", () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "avatar-publish-"));
+  try {
+    const movie = "assets/video/avatar-1-2.mp4";
+    const track = "assets/captions/avatar-1-2.vtt";
+    const source = "avatar-sources/avatar-1-2.osavatar";
+    for (const folder of ["assets/video", "assets/captions", "avatar-sources"]) mkdirSync(path.join(dir, folder), { recursive: true });
+    writeFileSync(path.join(dir, movie), "clip");
+    const used = new Set<string>();
+    assert.ok(includeCourseAsset(dir, movie, used));
+    writeFileSync(path.join(dir, source), "private");
+    assert.equal(includeCourseAsset(dir, movie, used), false);
+    writeFileSync(path.join(dir, track), "WEBVTT");
+    rmSync(path.join(dir, source));
+    assert.equal(includeCourseAsset(dir, movie, used), false);
+    assert.equal(includeCourseAsset(dir, track, used), false);
+    used.add(movie);
+    used.add(track);
+    assert.ok(includeCourseAsset(dir, movie, used));
+    assert.ok(includeCourseAsset(dir, track, used));
+    assert.equal(includeCourseAsset(dir, source, new Set([source])), false);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });
 

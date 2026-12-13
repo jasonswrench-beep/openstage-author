@@ -12,14 +12,29 @@ import path from "node:path";
 /** Files the operating system leaves in folders, which never belong in a course. Compared without case. */
 const OS_FILES = new Set(["desktop.ini", "thumbs.db", "ehthumbs.db", ".ds_store"]);
 /** Folders and files a recording leaves, which must never be published (the interaction log can hold window titles and keys). */
-const RECORDING = new Set(["capture", "captures", "events.jsonl"]);
+const RECORDING = new Set(["capture", "captures", "events.jsonl", "avatar-sources"]);
 
 /** Whether a path inside the project (forward slashes) may ever be published: no part hidden or reserved, no recording, no OS file. */
 export function mayBePublished(rel: string): boolean {
   const parts = rel.split("/");
+  if (/\.osavatar$/i.test(rel)) return false;
   if (rel === "" || path.isAbsolute(rel) || /^[A-Za-z]:/.test(rel)) return false;
   return parts.every((part) => part !== "" && part !== "." && part !== ".." && !part.startsWith(".") && !RECORDING.has(part.toLowerCase()))
     && !OS_FILES.has((parts[parts.length - 1] ?? "").toLowerCase());
+}
+
+/** Older Avatar takes stay in the project for Undo. A similar name alone does not make a file a take. */
+export function includeCourseAsset(projectDir: string, rel: string, used: ReadonlySet<string>): boolean {
+  if (!mayBePublished(rel)) return false;
+  if (used.has(rel)) return true;
+  const match = /^assets\/video\/(avatar-\d+-\d+)\.mp4$/.exec(rel)
+    ?? /^assets\/captions\/(avatar-\d+-\d+)\.vtt$/.exec(rel);
+  if (!match) return true;
+  const stem = match[1]!;
+  if (existsSync(path.join(projectDir, "avatar-sources", stem + ".osavatar"))) return false;
+  // The source folder can be missing in a copy of the course. Recognise a paired take there too.
+  const other = rel.endsWith(".mp4") ? "captions/" + stem + ".vtt" : "video/" + stem + ".mp4";
+  return !existsSync(path.join(projectDir, "assets", other));
 }
 
 /** The asset paths ("assets/...") that the project's own files name: every string value in them that starts with assets/. */
