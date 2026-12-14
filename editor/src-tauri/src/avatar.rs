@@ -22,6 +22,27 @@ pub(crate) struct SlideTarget {
     occupied: bool,
 }
 
+#[derive(Deserialize, Serialize)]
+pub(crate) struct ScriptTarget {
+    number: usize,
+    title: String,
+    src: String,
+    description: String,
+    selected: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+pub(crate) enum SessionSlides {
+    Insert(Vec<SlideTarget>),
+    Revise { scripts: Vec<ScriptTarget> },
+}
+
+#[derive(Deserialize)]
+struct Revisions {
+    changed: Vec<usize>,
+}
+
 #[derive(Serialize, Deserialize, Debug)]
 pub(crate) enum Size {
     Corner,
@@ -48,6 +69,10 @@ struct Placement {
 #[serde(untagged)]
 pub(crate) enum Reply {
     Single(Clip),
+    Revised {
+        changed: Vec<usize>,
+        updates: Vec<Clip>,
+    },
     Batch {
         clips: Vec<Clip>,
         size: Size,
@@ -187,9 +212,50 @@ fn receive_batch(
         return Err("Check the starting slide and the number of available slides.".into());
     }
 
+    let clips = receive_group(project, &batch, stem, plan.count)?;
+    Ok(Reply::Batch {
+        clips,
+        size: plan.size,
+        side: plan.side,
+    })
+}
+
+fn receive_revisions(
+    project: &Path,
+    session: &Path,
+    stem: &str,
+    scripts: &[ScriptTarget],
+) -> Result<Reply, String> {
+    let batch = session.join("batch");
+    let file = batch.join("batch.json");
+    if session.join("result").exists()
+        || fs::metadata(&file).map_err(|e| e.to_string())?.len() > 2_000_000
+    {
+        return Err("Invalid script return.".into());
+    }
+    let Revisions { changed } = serde_json::from_slice(&fs::read(file).map_err(|e| e.to_string())?)
+        .map_err(|_| "Invalid script revisions.")?;
+    if changed.is_empty()
+        || changed.windows(2).any(|pair| pair[0] >= pair[1])
+        || changed
+            .iter()
+            .any(|i| *i >= scripts.len() || !session.join(format!("input-{i}.osavatar")).is_file())
+    {
+        return Err("The edited videos could not be matched to their slides.".into());
+    }
+    let updates = receive_group(project, &batch, stem, changed.len())?;
+    Ok(Reply::Revised { changed, updates })
+}
+
+fn receive_group(
+    project: &Path,
+    batch: &Path,
+    stem: &str,
+    count: usize,
+) -> Result<Vec<Clip>, String> {
     let mut clips = Vec::new();
     let result = (|| {
-        for i in 1..=plan.count {
+        for i in 1..=count {
             // Keep the two numeric fields used by editable avatar source paths.
             let id = format!("{stem}{i:07}");
             let clip = receive(project, &batch.join(i.to_string()), &id)?
@@ -210,11 +276,7 @@ fn receive_batch(
         }
         return Err(e);
     }
-    Ok(Reply::Batch {
-        clips,
-        size: plan.size,
-        side: plan.side,
-    })
+    Ok(clips)
 }
 
 fn current(project: &Path) -> Result<(), String> {
@@ -255,7 +317,7 @@ fn run(
     previous: Option<String>,
     seed: Option<String>,
     description: Option<String>,
-    slides: Option<Vec<SlideTarget>>,
+    slides: Option<SessionSlides>,
 ) -> Result<Option<Reply>, String> {
     current(project)?;
     let (root, python) = installation()?;
@@ -267,9 +329,42 @@ fn run(
     let session = std::env::temp_dir().join(&stem);
     fs::create_dir(&session).map_err(|e| e.to_string())?;
     let result = (|| {
-        let targets = slides
-            .filter(|s| !s.is_empty() && previous.is_none())
-            .unwrap_or_default();
+        let (targets, scripts) = match slides {
+            Some(SessionSlides::Insert(list)) if previous.is_none() => (list, vec![]),
+            Some(SessionSlides::Revise { scripts }) => {
+                if previous.is_some() || scripts.is_empty() || !root.join("scripts48.py").is_file()
+                {
+                    return Err("Open a compatible Avatar preview to edit scripts.".into());
+                }
+                let data = serde_json::to_vec(&scripts).map_err(|e| e.to_string())?;
+                if data.len() > 16_000_000 {
+                    return Err("The script list is too large.".into());
+                }
+                let base = project.canonicalize().map_err(|e| e.to_string())?;
+                for (i, item) in scripts.iter().enumerate() {
+                    let path = source_path(project, &item.src)?;
+                    // Missing working copies remain visible as unavailable rows.
+                    if !path.is_file() {
+                        continue;
+                    }
+                    if !path
+                        .canonicalize()
+                        .map_err(|e| e.to_string())?
+                        .starts_with(&base)
+                    {
+                        return Err("Avatar source must be inside the project.".into());
+                    }
+                    copy_new(
+                        &path,
+                        &session.join(format!("input-{i}.osavatar")),
+                        24_000_000,
+                    )?;
+                }
+                fs::write(session.join("scripts.json"), data).map_err(|e| e.to_string())?;
+                (vec![], scripts)
+            }
+            _ => (vec![], vec![]),
+        };
         if !targets.is_empty() {
             let data = serde_json::to_vec(&targets).map_err(|e| e.to_string())?;
             if data.len() <= 2_000_000 {
@@ -315,6 +410,15 @@ fn run(
             return Err("Avatar closed unexpectedly. Your slide is unchanged.".into());
         }
         current(project)?;
+        if !scripts.is_empty() {
+            if session.join("batch").exists() {
+                return receive_revisions(project, &session, &stem, &scripts).map(Some);
+            }
+            if session.join("result").exists() {
+                return Err("Unexpected single video during script review.".into());
+            }
+            return Ok(None);
+        }
         if session.join("batch").exists() {
             return receive_batch(project, &session, &stem, &targets).map(Some);
         }
@@ -330,7 +434,7 @@ pub(crate) async fn edit_avatar(
     previous: Option<String>,
     seed: Option<String>,
     description: Option<String>,
-    slides: Option<Vec<SlideTarget>>,
+    slides: Option<SessionSlides>,
 ) -> Result<Option<Reply>, String> {
     tauri::async_runtime::spawn_blocking(move || {
         run(Path::new(&dir), previous, seed, description, slides)
@@ -401,7 +505,9 @@ mod tests {
         fs::create_dir(&p).unwrap();
         fs::write(p.join("project.json"), "{}").unwrap();
         *crate::OPEN_PROJECT.lock().unwrap() = Some(p.clone());
-        let reply = run(&p, None, None, None, Some(targets())).unwrap().unwrap();
+        let reply = run(&p, None, None, None, Some(SessionSlides::Insert(targets())))
+            .unwrap()
+            .unwrap();
         let Reply::Batch {
             ref clips,
             size: Size::FullHeight,
@@ -421,6 +527,57 @@ mod tests {
         }
         fs::write(
             p.with_extension("json"),
+            serde_json::to_vec(&reply).unwrap(),
+        )
+        .unwrap();
+    }
+
+    #[test]
+    #[ignore = "Requires scripted local Avatar test harness and a new disposable project"]
+    fn native_revisions() {
+        native_batch();
+        let p = PathBuf::from(std::env::var("OSAVATAR_TEST_DIR").unwrap());
+        let data: serde_json::Value =
+            serde_json::from_slice(&fs::read(p.with_extension("json")).unwrap()).unwrap();
+        let scripts = (0..3)
+            .map(|i| ScriptTarget {
+                number: i + 1,
+                title: format!("Example {}", i + 1),
+                src: data["clips"][i % 2]["src"].as_str().unwrap().to_owned(),
+                description: format!("Presenter {}", i + 1),
+                selected: i == 1,
+            })
+            .collect();
+        let reply = run(
+            &p,
+            None,
+            None,
+            None,
+            Some(SessionSlides::Revise { scripts }),
+        )
+        .unwrap()
+        .unwrap();
+        let Reply::Revised {
+            ref changed,
+            ref updates,
+        } = reply
+        else {
+            panic!()
+        };
+        assert_eq!(changed, &[0, 2]);
+        assert_eq!(updates.len(), 2);
+        assert_eq!(updates[0].description.as_deref(), Some("Presenter 1"));
+        assert_eq!(updates[1].description.as_deref(), Some("Presenter 3"));
+        assert_ne!(updates[0].src, updates[1].src);
+        for clip in updates {
+            assert!(clip.src.ends_with(".webm"));
+            assert!(fs::read_to_string(p.join(&clip.captions))
+                .unwrap()
+                .contains(&clip.transcript));
+            assert!(source_path(&p, &clip.src).unwrap().is_file());
+        }
+        fs::write(
+            p.with_extension("revised.json"),
             serde_json::to_vec(&reply).unwrap(),
         )
         .unwrap();
@@ -451,6 +608,25 @@ mod tests {
         )
         .unwrap();
         let mut slides = targets();
+        let script = ScriptTarget {
+            number: 1,
+            title: String::new(),
+            src: String::new(),
+            description: String::new(),
+            selected: false,
+        };
+        fs::write(p.join("input-0.osavatar"), "example").unwrap();
+        for rows in ["[0,0]", "[]", "[1]", "[-1]"] {
+            fs::write(batch.join("batch.json"), format!("{{\"changed\":{rows}}}")).unwrap();
+            assert!(
+                receive_revisions(&p, &p, "avatar-1-2", std::slice::from_ref(&script)).is_err()
+            );
+        }
+        fs::write(
+            batch.join("batch.json"),
+            r#"{"count":2,"size":"Corner","side":"Center"}"#,
+        )
+        .unwrap();
         slides[1].occupied = true;
         assert!(receive_batch(&p, &p, "avatar-1-2", &slides).is_err());
         assert!(!p.join("avatar-sources").exists());

@@ -36,6 +36,19 @@ The slides must already exist. A talking avatar on any destination layer, even a
 Other objects remain in place. Check for overlap and competing audio. Keep the destination order and names
 unchanged while Avatar is open. Author checks them again before inserting anything.
 
+## Revise scripts across the project
+
+Choose **Insert > Edit avatar scripts** with an Avatar companion that supports script review.
+The list includes unlocked avatar videos on base and additional layers. The selected video opens first.
+A missing editable source leaves its row unavailable. Edit any scripts, review the changed rows,
+then choose **Update videos**. Author changes only their video, captions and transcript. It preserves
+the original object IDs, position, other media settings and alt text. One Undo restores the previous set.
+Save the Author project after reviewing timing and accessibility.
+
+The script editor reads the saved Avatar narration. Custom changes made directly to a transcript or
+caption file will be replaced for a revised video. Use **Edit avatar video** to change voices or presenters.
+Closing the script editor and confirming discard leaves the project unchanged.
+
 ## Keep a working copy
 
 Back up the whole project including `avatar-sources/`. Someone with that folder may be able to recover
@@ -78,3 +91,9 @@ titles and occupancy flags starting at the current slide. A companion may return
 directory instead of the single result. The file `batch/batch.json` contains count, size and side.
 Numbered folders starting at `batch/1/result/` follow the single-clip format. Author assigns the paths,
 checks each clip and rolls back earlier copies if a later clip fails. The slide update uses one undo step.
+
+For script review Author sends a separate `scripts.json` list with a private numbered copy of each available
+editable source (`input-0.osavatar`, `input-1.osavatar` and so on). The revision manifest lists the zero-based
+indices of changed rows in ascending order in `changed`. Only those rows return numbered results beginning
+at `batch/1/result/`. Author validates the indices, the original slide and layer, and the target video
+before applying the updates. Duplicated videos can share a source and still receive separate revisions.

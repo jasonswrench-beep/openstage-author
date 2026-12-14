@@ -50,7 +50,7 @@ import { groupBox } from "./group.ts";
 import { ALIGNMENTS } from "./align.ts";
 import { readPassage } from "../../player/src/passage.ts";
 import { extraWordsOf, LIMITS, QUIZ_KINDS, quizKind, type QuestionEdit } from "./questionedit.ts";
-import { clockText, FORMAT_VERSION, Model, narratedName, type Change, type AvatarClip, type AvatarBatch } from "./model.ts";
+import { clockText, FORMAT_VERSION, Model, narratedName, type Change, type AvatarClip, type AvatarBatch, type AvatarRevisions } from "./model.ts";
 import { askNewProject } from "./newproject.ts";
 import { openNarration } from "./narrationdialog.ts";
 import { openTiming } from "./timingdialog.ts";
@@ -492,6 +492,7 @@ export class App {
       recordScreen: cmd({ label: "Record the screen (OpenScreen)...", icon: "video", title: "Record the screen, and check that this computer is ready to record", run: () => void this.openRecorderDialog() }),
       game: cmd({ label: "Game...", icon: "gamepad-2", title: "Add a ready-made game after this slide: a quiz board, a prize ladder, an escape room or an order challenge", run: () => void this.addSlide("games"), enabled: open }),
       addAvatar: cmd({ label: "Add talking avatar...", title: "Choose a talking head, voice and script in OpenStage Avatar", icon: "user-round", run: () => void this.editAvatar(false), enabled: () => this.avatarAvailable && !this.avatarPending && Boolean(this.model?.layer) }),
+      editScripts: cmd({ label: "Edit avatar scripts...", title: "Revise narration across slides and render only changed videos", icon: "user-round", run: () => void this.editAvatar(false, true), enabled: () => this.avatarAvailable && !this.avatarPending && Boolean(this.model?.layer) }),
       editAvatar: cmd({ label: "Edit avatar video...", title: "Reopen the selected avatar and update its video, captions and transcript", icon: "user-round", run: () => void this.editAvatar(true), enabled: () => this.avatarAvailable && !this.avatarPending && Boolean(this.model?.selectedAvatar) }),
       presenter: cmd({ label: "Presenter...", icon: "user-round", title: "A presenter speaks the narration of a text on this slide, made into a video. With a presenter clip chosen, make it again when its words have changed", run: () => void this.editPresenter(), enabled: () => Boolean(this.model?.slide) }),
       interactiveVideo: cmd({ label: "Interactive video...", icon: "clapperboard", title: "Choose a video on the slide first. Add questions, hotspots, chapters and choices at moments in it", run: () => void this.editInteractiveVideo(), enabled: () => this.model?.object?.type === "video" }),
@@ -545,7 +546,7 @@ export class App {
         c.preview, c.publish, c.publishStyle, c.a11yBlockers,
       ] },
       { id: "edit", label: "Edit", items: [c.undo, c.redo, "-", c.editText, "-", ...this.objectEntries()] },
-      { id: "insert", label: "Insert", items: [c.insertGallery, ...(this.avatarAvailable ? [c.addAvatar, c.editAvatar] : []), "-", ...c.addObjects, "-", c.recordScreen, c.game, c.quizFromFile, c.interactiveVideo, ...(this.presenterAddon ? [c.presenter] : [])] },
+      { id: "insert", label: "Insert", items: [c.insertGallery, ...(this.avatarAvailable ? [c.addAvatar, c.editAvatar, c.editScripts] : []), "-", ...c.addObjects, "-", c.recordScreen, c.game, c.quizFromFile, c.interactiveVideo, ...(this.presenterAddon ? [c.presenter] : [])] },
       { id: "slide", label: "Slide", items: [
         c.newSlide, c.duplicateSlide, c.changeLayout, c.slideUp, c.slideDown, c.deleteSlide, "-",
         c.goToSlide, c.newSection, c.moveToSection, c.renameSection, c.sortSection, c.sectionUp, c.sectionDown, c.removeSection, "-",
@@ -3728,7 +3729,7 @@ ${errorText(err)}`);
     this.afterDialog("insert");
   }
 
-  private async editAvatar(replace: boolean): Promise<void> {
+  private async editAvatar(replace: boolean, revise = false): Promise<void> {
     const m = this.model;
     if (!this.avatarAvailable || !m?.layer || this.working || this.avatarPending) return;
     const layer = m.layer;
@@ -3736,11 +3737,20 @@ ${errorText(err)}`);
     const original = replace ? JSON.stringify(selected) : null;
     const previous = replace ? m.selectedAvatar : null;
     if (replace && !previous) return;
-    const targets = replace ? [] : m.avatarTargets();
+    const targets = replace || revise ? [] : m.avatarTargets();
+    const scripts = revise ? m.avatarScripts() : [];
+    if (revise && !scripts.length) {
+      const message = "Add a talking avatar or unlock an existing avatar video to edit its script.";
+      this.announce(message);
+      window.alert(message);
+      return;
+    }
     const wait = document.createElement("dialog");
     wait.setAttribute("aria-label", "OpenStage Avatar");
     wait.append(h("h2", { text: "OpenStage Avatar" }),
-      h("p", { text: targets.length
+      h("p", { text: revise
+        ? "Edit any unlocked avatar scripts in the Avatar window. Only changed videos will render."
+        : targets.length
         ? "Choose Save to Author for one video or Send to slides for a group. Leave a blank line between slide scripts."
         : "Choose Save to Author in the Avatar window to return the video, captions and transcript." }),
       h("p", { text: "Close Avatar without saving to cancel. You can dismiss this message with Escape. Keep the same slide and layer selected, and leave the video unchanged until it returns." }),
@@ -3750,14 +3760,29 @@ ${errorText(err)}`);
     try {
       wait.showModal();
       this.updateChrome();
-      const clip = await invoke<AvatarClip | AvatarBatch | null>("edit_avatar", {
-        slides: targets.length ? targets.map(({ number, title, occupied }) => ({ number, title, occupied })) : null,
-        dir: m.dir, previous, seed: replace ? null : m.avatarSeed,
+      const clip = await invoke<AvatarClip | AvatarBatch | AvatarRevisions | null>("edit_avatar", {
+        slides: revise ? { scripts: scripts.map(({ number, title, src, obj }) =>
+          ({ number, title, src, description: obj.accessibility.altText ?? "", selected: obj === selected })) } :
+          targets.length ? targets.map(({ number, title, occupied }) => ({ number, title, occupied })) : null,
+        dir: m.dir, previous, seed: replace || revise ? null : m.avatarSeed,
         description: replace ? selected?.accessibility.altText ?? "" : null,
       });
       wait.close();
       if (!clip) { this.announce("Avatar closed. Your slide is unchanged."); return; }
       const changed = this.model !== m || this.working || m.layer !== layer;
+      if (revise) {
+        if (changed || !("updates" in clip) || !m.applyAvatarRevisions(clip, scripts)) {
+          const message = "Could not match the returned scripts to the original videos. No slides were changed. Check the returned files in " + m.dir + "/assets/video.";
+          this.announce(message);
+          window.alert(message);
+        } else {
+          const n = clip.updates.length;
+          this.announce("Updated " + n + (n === 1 ? " avatar video." : " avatar videos.") +
+            " One Undo restores the previous videos and captions. Save the project to keep the changes.");
+        }
+        return;
+      }
+      if ("updates" in clip) throw new Error("Unexpected script revisions.");
       if ("clips" in clip) {
         if (changed || !m.applyAvatarBatch(clip, targets)) {
           const message = "The destination slides changed or Author is busy. No slides were updated. The videos are in " + m.dir + "/assets/video.";

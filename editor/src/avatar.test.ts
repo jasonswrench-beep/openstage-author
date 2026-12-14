@@ -175,3 +175,49 @@ test("bottom placements fit the stage and preserve the portrait aspect ratio", (
     }
   }
 });
+
+test("update only the requested scripts and restore them together, even for shared sources", () => {
+  const m = lesson();
+  const a = m.applyAvatar(clip(1), null)!;
+  a.geometry.x = 70;
+  a.accessibility.altText = "Retain this";
+  a.name = "Course host";
+  m.addLayer();
+  const same = m.applyAvatar(clip(1), null)!;
+  const keep = JSON.stringify(same);
+  m.selectSlide(m.slides[2]!.id);
+  m.applyAvatar(clip(3), null)!.locked = true;
+  const b = m.applyAvatar(clip(4), null)!;
+  const before = JSON.stringify(m.slides);
+  const scripts = m.avatarScripts();
+  assert.deepEqual(scripts.map(s => s.number), [2, 2, 3]);
+  assert.ok(m.applyAvatarRevisions({changed: [0, 2], updates: [{ ...clip(6), description: "Discard" }, clip(7)]}, scripts));
+  assert.equal(a.content["src"], clip(6).src);
+  assert.equal(a.geometry.x, 70);
+  assert.equal(a.accessibility.altText, "Retain this");
+  assert.equal(a.name, "Course host");
+  assert.equal(b.content["captions"], clip(7).captions);
+  assert.match(String(b.content["transcript"]), /&lt;7&gt;/);
+  assert.equal(JSON.stringify(same), keep);
+  const after = JSON.stringify(m.slides);
+  m.undo();
+  assert.equal(JSON.stringify(m.slides), before);
+  m.redo();
+  assert.equal(JSON.stringify(m.slides), after);
+});
+
+test("reject missing, duplicate, or stale script destinations before changing any video", () => {
+  const m = lesson();
+  m.applyAvatar(clip(1), null);
+  m.selectSlide(m.slides[2]!.id);
+  const last = m.applyAvatar(clip(2), null)!;
+  const targets = m.avatarScripts();
+  const before = JSON.stringify(m.slides);
+  for (const changed of [[0], [0,0], [0,2], [-1,1]]) {
+    assert.equal(m.applyAvatarRevisions({changed, updates: [clip(3), clip(4)]}, targets), false);
+  }
+  assert.equal(JSON.stringify(m.slides), before);
+  last.geometry.x++;
+  assert.equal(m.applyAvatarRevisions({changed: [0,1], updates: [clip(3), clip(4)]}, targets), false);
+  assert.deepEqual(m.avatarScripts().map(o => o.src), [clip(1).src, clip(2).src]);
+});

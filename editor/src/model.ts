@@ -192,6 +192,7 @@ const nextNumber = (ids: string[], prefix: string): number =>
   }, 0) + 1;
 
 export type AvatarClip = { src: string; captions: string; transcript: string; description?: string | null };
+export type AvatarRevisions = { changed: number[]; updates: AvatarClip[] };
 export type AvatarBatch = { clips: AvatarClip[]; size: "Corner" | "Medium" | "Full height"; side: "Left" | "Center" | "Right" };
 const avatarVideo = /^assets\/video\/avatar-\d+-\d+\.(?:mp4|webm)$/;
 
@@ -2038,6 +2039,39 @@ export class Model {
     if (!o || o.type !== "video" || o.locked) return null;
     const src = String(o.content["src"] ?? "");
     return avatarVideo.test(src) ? src : null;
+  }
+
+  /** One row per unlocked video. Duplicated slides can share a source but have independent scripts. */
+  avatarScripts() {
+    return this.slides.flatMap((slide, i) => [slide.baseLayer, ...slide.layers].flatMap(layer =>
+      layer.objects.flatMap(obj => {
+        const src = String(obj.content["src"] ?? "");
+        if (obj.type !== "video" || obj.locked || !avatarVideo.test(src)) return [];
+        const title = layer === slide.baseLayer ? slide.name : slide.name + " / " + layer.name;
+        return [{ number: i + 1, title, src, slideId: slide.id, layerId: layer.id, obj, snapshot: JSON.stringify(obj) }];
+      })));
+  }
+
+  applyAvatarRevisions(reply: AvatarRevisions, expected: ReturnType<Model["avatarScripts"]>): boolean {
+    const { changed, updates } = reply;
+    if (!changed.length || changed.length !== updates.length || new Set(changed).size !== changed.length) return false;
+    const pending = [];
+    for (const [i, index] of changed.entries()) {
+      const row = expected[index];
+      if (!Number.isInteger(index) || !row) return false;
+      const slide = this.docs[row.number - 1]?.slide;
+      if (!slide || slide.id !== row.slideId) return false;
+      const layer = [slide.baseLayer, ...slide.layers].find(l => l.id === row.layerId);
+      const clip = updates[i]!;
+      if (!layer?.objects.includes(row.obj) || row.obj.locked || JSON.stringify(row.obj) !== row.snapshot ||
+          !avatarVideo.test(clip.src) || clip.src === row.src || !clip.captions || !clip.transcript.trim()) return false;
+      pending.push({ obj: row.obj, content: { ...row.obj.content,
+        src: clip.src, captions: clip.captions, transcript: buildBody(clip.transcript) } });
+    }
+    this.record("");
+    for (const { obj, content } of pending) obj.content = content;
+    this.emit({ kind: "structure" });
+    return true;
   }
 
   /** Snapshot the actual slide order, including locked avatars on any layer. */
