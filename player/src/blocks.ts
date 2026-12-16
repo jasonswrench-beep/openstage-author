@@ -94,12 +94,13 @@ function transcriptOf(doc: Document, html: string): HTMLElement | null {
  * A video or audio file. Captions become a real caption track. If the object has a transcript, the
  * player sits above it in a box and the media element is found inside.
  */
-export function buildMedia(doc: Document, obj: OSObject, onEnded: (id: string) => void, description?: DescriptionHost): HTMLElement {
+export function buildMedia(doc: Document, obj: OSObject, onEnded: (id: string) => void, description?: DescriptionHost, editing = false): HTMLElement {
   const media = make(doc, obj.type, "os-media") as HTMLMediaElement;
   media.controls = true;
   media.src = String(obj.content["src"] ?? "");
   if (obj.type === "video" && /(?:^|\/)avatar-\d+-\d+\.webm$/i.test(String(obj.content["src"]))) {
     media.classList.add("os-avatar-cutout");
+    if (editing) media.controls = false;
   }
   media.setAttribute("aria-label", obj.accessibility.altText);
   media.addEventListener("ended", () => onEnded(obj.id));
@@ -107,10 +108,12 @@ export function buildMedia(doc: Document, obj: OSObject, onEnded: (id: string) =
   if (typeof captions === "string" && captions !== "") {
     const track = make(doc, "track") as HTMLTrackElement;
     track.kind = "captions";
+    if (doc.documentElement.lang) track.srclang = doc.documentElement.lang;
     track.label = t("narration.captions");
     track.src = captions;
     media.appendChild(track);
   }
+  if (editing && media.classList.contains("os-avatar-cutout")) return media;
   const transcript = transcriptOf(doc, String(obj.content["transcript"] ?? ""));
   // The audio description button, only where the author has written a description (see description.ts).
   const descriptions = description && descriptionCues(obj).length > 0 ? buildDescriptionControls(doc, obj, media, description) : null;

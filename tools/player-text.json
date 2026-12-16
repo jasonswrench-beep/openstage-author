@@ -121,6 +121,34 @@
       "text": "Transcript",
       "note": "Button, heading and disclosure for the written words of the narration, a video or audio"
     },
+    "avatar.fullscreen": {
+      "text": "Full screen",
+      "note": "Open the presenter in the browser's video player"
+    },
+    "avatar.position": {
+      "text": "Playback position",
+      "note": "Talking avatar video controls below the slide"
+    },
+    "avatar.speed": {
+      "text": "Playback speed",
+      "note": "Talking avatar video controls below the slide"
+    },
+    "avatar.mute": {
+      "text": "Mute",
+      "note": "Talking avatar video controls below the slide"
+    },
+    "avatar.volume": {
+      "text": "Volume",
+      "note": "Talking avatar video controls below the slide"
+    },
+    "avatar.failed": {
+      "text": "This video could not play. Try another browser or read the transcript.",
+      "note": "Talking avatar video controls below the slide"
+    },
+    "avatar.noCaptions": {
+      "text": "Captions are unavailable. Check the transcript.",
+      "note": "Talking avatar video controls below the slide"
+    },
     "inputs.chooseOption": {
       "text": "Choose an option",
       "note": "The first, empty entry of a drop-down list"

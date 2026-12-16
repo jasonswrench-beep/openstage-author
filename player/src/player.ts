@@ -2,6 +2,7 @@
 // StageRenderer, wired to the course runtime. The editing stage uses the same StageRenderer.
 
 import { Runtime, type Host, type Snapshot } from "./runtime.ts";
+import { AvatarControls } from "./avatar-controls.ts";
 import { NarrationBar, itemNarrationKey } from "./narration.ts";
 import { hasAnimation, hasSlideTransition, reducedMotion, type Phase } from "./animation.ts";
 import { Timeline, itemSentence } from "./timeline.ts";
@@ -36,6 +37,7 @@ export class Player implements Host {
   private readonly backBtn: HTMLButtonElement;
   private readonly nextBtn: HTMLButtonElement;
   private readonly announcer: HTMLElement;
+  private readonly avatars: AvatarControls;
   private readonly narration: NarrationBar;
   private readonly timeline: Timeline;
   /** Watches the video or audio clips that objects on the slide are timed to. */
@@ -223,7 +225,8 @@ export class Player implements Host {
       narrationPlaying: () => this.narration.playing,
     });
     nav.appendChild(this.a11y.button);
-    root.append(this.narration.el, this.timingBar, main, nav, this.a11y.panel, this.a11y.transcriptDialog, this.a11y.readingLine, this.announcer);
+    this.avatars = new AvatarControls(doc, pkg.avatarCaptions);
+    root.append(this.narration.el, this.timingBar, main, this.avatars.element, nav, this.a11y.panel, this.a11y.transcriptDialog, this.a11y.readingLine, this.announcer);
     this.viewportEl = viewport;
     this.applyA11y(this.a11y.settings());
     new ResizeObserver(() => this.fitStage(viewport)).observe(root);
@@ -300,6 +303,7 @@ export class Player implements Host {
     const before = this.shownSlide;
     // Layers already showing (a resumed slide with its feedback layer open) are built visible.
     const section = this.stage.render(slide, this.runtime.visibleLayers);
+    this.avatars.load(section);
     this.shownSlide = slide;
     if (!this.animationOff && !reducedMotion() && (before === null || before.id !== slide.id)) {
       this.stage.slideChange(before ? leaving : null, before?.transition?.exit, section, slide.transition?.enter);

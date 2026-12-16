@@ -41,7 +41,7 @@ import { courseActivityId } from "./src/xapi.ts";
 import type { CoursePackage, NarrationAsset, Project, Slide, Theme } from "./src/types.ts";
 import { creditsInUse, mergeCredits, narrationCredits } from "./src/credits.ts";
 import { isExcluded } from "./src/exclude.ts";
-import { editableCopyFiles, includeCourseAsset, referencedAssets } from "./src/sourcecopy.ts";
+import { avatarCaptions, editableCopyFiles, includeCourseAsset, referencedAssets } from "./src/sourcecopy.ts";
 import { publishedPackage } from "./src/published.ts";
 import { policyMetaTag } from "./src/csp.ts";
 import { parseHosts } from "./src/lrshosts.ts";
@@ -253,6 +253,8 @@ if (existsSync(path.join(projectDir, "assets"))) {
       return rel === "assets" || includeCourseAsset(projectDir, rel, used);
     },
   });
+  const tracks = avatarCaptions(outDir, used);
+  if (Object.keys(tracks).length) pkg.avatarCaptions = tracks;
 }
 for (const [id, info] of Object.entries(narrationInfo)) {
   if (!info.audio || speaksItself.has(id)) continue;

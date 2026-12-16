@@ -725,6 +725,8 @@ export interface NarrationAsset {
 
 /** What the publisher embeds in index.html. Slides are in scene order. */
 export interface CoursePackage {
+  /** Same timed words as the published WebVTT tracks, for offline playback. */
+  avatarCaptions?: Record<string, string>;
   /** The assets in use that have credit to give, for the published course's credits page. */
   credits?: CreditEntry[];
   project: Project;

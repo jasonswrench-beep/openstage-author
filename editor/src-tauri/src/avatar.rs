@@ -1,5 +1,6 @@
-//! Local development adapter for the separate OpenStage Avatar editor.
+//! Local Windows adapter for the separate OpenStage Avatar editor.
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::{
     fs, io,
     path::{Path, PathBuf},
@@ -29,6 +30,10 @@ pub(crate) struct ScriptTarget {
     src: String,
     description: String,
     selected: bool,
+    #[serde(default)]
+    identity: String,
+    #[serde(default)]
+    saved: bool,
 }
 
 #[derive(Deserialize)]
@@ -46,6 +51,8 @@ struct Revisions {
 #[derive(Serialize, Deserialize, Debug)]
 pub(crate) enum Size {
     Corner,
+    #[serde(rename = "Half height")]
+    HalfHeight,
     Medium,
     #[serde(rename = "Full height")]
     FullHeight,
@@ -288,24 +295,11 @@ fn current(project: &Path) -> Result<(), String> {
     Ok(())
 }
 
-// Only a local Windows development build can opt into this companion.
-// Neither project data nor the webview can supply a command or interpreter.
-fn installation() -> Result<(&'static Path, &'static Path), String> {
-    let unavailable = "This build has no local Avatar editor configured.";
-    if !cfg!(all(debug_assertions, target_os = "windows")) {
-        return Err(unavailable.into());
-    }
-    let root = Path::new(option_env!("OPENSTAGE_AVATAR_DEV").ok_or(unavailable)?);
-    let python = Path::new(option_env!("OPENSTAGE_AVATAR_PYTHON").ok_or(unavailable)?);
-    if !root.is_absolute()
-        || !python.is_absolute()
-        || !python.is_file()
-        || !root.join("OpenStage_Avatar.pyw").is_file()
-    {
-        return Err(unavailable.into());
-    }
-    Ok((root, python))
-}
+#[path = "avatar_install.rs"]
+mod installed;
+#[path = "session66.rs"]
+pub(crate) mod sessions;
+use installed::installation;
 
 #[tauri::command]
 pub(crate) fn avatar_available() -> bool {
@@ -326,8 +320,8 @@ fn run(
         .map_err(|e| e.to_string())?
         .as_nanos();
     let stem = format!("avatar-{}-{stamp}", std::process::id());
-    let session = std::env::temp_dir().join(&stem);
-    fs::create_dir(&session).map_err(|e| e.to_string())?;
+    let (session, owner) = sessions::create(&std::env::temp_dir(), &stem)
+        .map_err(|e| format!("Cannot prepare the private Avatar session. {e}"))?;
     let result = (|| {
         let (targets, scripts) = match slides {
             Some(SessionSlides::Insert(list)) if previous.is_none() => (list, vec![]),
@@ -360,6 +354,12 @@ fn run(
                         24_000_000,
                     )?;
                 }
+                // Scope local script recovery to this project without exposing its path.
+                if scripts.iter().all(|s| !s.identity.is_empty()) {
+                    let key = Sha256::digest(base.as_os_str().as_encoded_bytes());
+                    fs::write(session.join("project.key"), format!("{key:x}"))
+                        .map_err(|e| e.to_string())?;
+                }
                 fs::write(session.join("scripts.json"), data).map_err(|e| e.to_string())?;
                 (vec![], scripts)
             }
@@ -369,6 +369,7 @@ fn run(
             let data = serde_json::to_vec(&targets).map_err(|e| e.to_string())?;
             if data.len() <= 2_000_000 {
                 fs::write(session.join("slides.json"), data).map_err(|e| e.to_string())?;
+                fs::write(session.join("supports-half-height"), b"1").map_err(|e| e.to_string())?;
             }
         }
         if let Some(src) = previous {
@@ -398,9 +399,23 @@ fn run(
         }
         // Older companions ignore this flag and still return an MP4.
         fs::write(session.join("supports-webm"), b"1").map_err(|e| e.to_string())?;
-        let status = Command::new(python)
+        let mut command = Command::new(python);
+        #[cfg(not(debug_assertions))]
+        {
+            command.arg("-I");
+            for key in [
+                "PYTHONHOME",
+                "PYTHONPATH",
+                "TCL_LIBRARY",
+                "TK_LIBRARY",
+                "OPENSTAGE_AVATAR_DATA",
+            ] {
+                command.env_remove(key);
+            }
+        }
+        let status = command
             .arg("-B")
-            .current_dir(root)
+            .current_dir(&root)
             .arg(root.join("OpenStage_Avatar.pyw"))
             .arg("--author")
             .arg(&session)
@@ -424,7 +439,7 @@ fn run(
         }
         Ok(receive(project, &session, &stem)?.map(Reply::Single))
     })();
-    let _ = fs::remove_dir_all(&session);
+    sessions::finish(&session, owner);
     result
 }
 
@@ -446,6 +461,24 @@ pub(crate) async fn edit_avatar(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(all(windows, not(debug_assertions)))]
+    #[test]
+    #[ignore = "Run beside a staged matching Windows Avatar. Close the new editor without saving."]
+    fn installed_cancel() {
+        let start = std::time::Instant::now();
+        assert!(avatar_available());
+        println!("Launch check took {:?}", start.elapsed());
+        let p = PathBuf::from(std::env::var("OSAVATAR_TEST_DIR").unwrap());
+        assert!(p.is_absolute() && !p.exists());
+        fs::create_dir(&p).unwrap();
+        fs::write(p.join("project.json"), "{}").unwrap();
+        *crate::OPEN_PROJECT.lock().unwrap() = Some(p.clone());
+        let result = run(&p, None, Some("Workshop schedule".into()), None, None).unwrap();
+        assert!(result.is_none());
+        assert_eq!(fs::read_dir(&p).unwrap().count(), 1);
+        assert_eq!(fs::read(p.join("project.json")).unwrap(), b"{}");
+    }
+
     #[test]
     #[ignore = "Requires scripted local Avatar test harness and a new disposable project"]
     fn native_round_trip() {
@@ -487,6 +520,13 @@ mod tests {
         )
         .unwrap();
     }
+    #[test]
+    fn half_height_placement_roundtrips() {
+        let size: Size = serde_json::from_str(r#""Half height""#).unwrap();
+        assert!(matches!(size, Size::HalfHeight));
+        assert_eq!(serde_json::to_string(&size).unwrap(), r#""Half height""#);
+    }
+
     fn targets() -> Vec<SlideTarget> {
         (2..=3)
             .map(|number| SlideTarget {
@@ -546,6 +586,8 @@ mod tests {
                 src: data["clips"][i % 2]["src"].as_str().unwrap().to_owned(),
                 description: format!("Presenter {}", i + 1),
                 selected: i == 1,
+                identity: format!("video-{i}"),
+                saved: true,
             })
             .collect();
         let reply = run(
@@ -614,6 +656,8 @@ mod tests {
             src: String::new(),
             description: String::new(),
             selected: false,
+            identity: String::new(),
+            saved: false,
         };
         fs::write(p.join("input-0.osavatar"), "example").unwrap();
         for rows in ["[0,0]", "[]", "[1]", "[-1]"] {

@@ -140,11 +140,23 @@ def signatures(paths):
     paths = [str(Path(p).resolve()) for p in paths]
     if not paths:
         return []
+    # An integrated distribution can exceed the Windows environment variable
+    # length limit. Keep the serialized list (including escaped paths) bounded.
+    if len(json.dumps(paths)) > 24000:
+        if len(paths) == 1:
+            raise SignError("Path too long for the Windows signature reader.")
+        mid = len(paths) // 2
+        return signatures(paths[:mid]) + signatures(paths[mid:])
     env = dict(os.environ, OPENSTAGE_SIGN_PATHS=json.dumps(paths))
     done = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", _CHECK_SCRIPT], capture_output=True, text=True, encoding="utf-8", env=env)
     if done.returncode != 0:
         raise SignError("Windows could not read the signatures:\n" + done.stdout + done.stderr)
-    return json.loads(done.stdout)
+    rows = json.loads(done.stdout)
+    if not isinstance(rows, list) or len(rows) != len(paths) or any(
+        not isinstance(row, dict) or row.get("path") != path for row, path in zip(rows, paths)
+    ):
+        raise SignError("Windows did not return a signature result for each requested program.")
+    return rows
 
 
 def problem(info, publisher=None):

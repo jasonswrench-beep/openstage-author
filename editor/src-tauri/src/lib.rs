@@ -4043,6 +4043,13 @@ pub fn run() {
     use_bundled_helpers();
     tauri::Builder::default()
         .setup(|app| {
+            let handle = app.handle().clone();
+            std::thread::spawn(move || {
+                if avatar::sessions::sweep(&std::env::temp_dir()).is_err() {
+                    use tauri_plugin_dialog::DialogExt;
+                    handle.dialog().message("Some private Avatar session files could not be removed. Close any media players and restart Author to try again.").title("Avatar cleanup").show(|_| {});
+                }
+            });
             if let Ok(dir) = app.path().app_local_data_dir() {
                 // The Python that travels with the editor keeps its compiled copies of modules in the editor's data folder, not in its own, so nothing is written into the install folder that the uninstaller does not know of.
                 if bundled_python().is_some() && std::env::var_os("PYTHONPYCACHEPREFIX").is_none() {

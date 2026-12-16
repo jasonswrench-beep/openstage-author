@@ -46,6 +46,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import sign_windows  # noqa: E402
+import avatar_payload  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 EDITOR = ROOT / "editor"
@@ -507,7 +508,7 @@ def check_installer(setup):
     return problems
 
 
-def build(trial, version=None, sign=False):
+def build(trial, version=None, sign=False, avatar_pin=None):
     say("Building the installer (the first time, Tauri downloads its installer maker)...")
     base = installer_config(trial, version, sign)
     if sign:
@@ -519,7 +520,8 @@ def build(trial, version=None, sign=False):
     if done.returncode != 0:
         fail("the editor's web side did not build.")
     npx = "npx.cmd" if os.name == "nt" else "npx"
-    done = subprocess.run([npx, "tauri", "build", "--bundles", "nsis", "--config", str(config)], cwd=EDITOR, env=rust_environment(TAURI, OPENSTAGE_RELEASE=RELEASE))
+    env = avatar_payload.editor_env(rust_environment(TAURI, OPENSTAGE_RELEASE=RELEASE), avatar_pin)
+    done = subprocess.run([npx, "tauri", "build", "--bundles", "nsis", "--config", str(config)], cwd=EDITOR, env=env)
     if done.returncode != 0:
         fail("Tauri could not build the installer. Scroll up to see why.")
     found = sorted((TAURI / "target" / "release" / "bundle" / "nsis").glob("*-setup.exe"), key=lambda p: p.stat().st_mtime)
@@ -544,6 +546,37 @@ def build(trial, version=None, sign=False):
     return result
 
 
+def avatar_inputs(args):
+    """Optional explicit inputs only. Do not pick up a developer's local installation."""
+    if "--avatar-from" not in args and "--avatar-index" not in args:
+        return None
+    paths = []
+    for option in ("--avatar-from", "--avatar-index"):
+        if args.count(option) != 1 or args.index(option) + 1 >= len(args) or args[args.index(option) + 1].startswith("--"):
+            fail("provide both --avatar-from FOLDER and --avatar-index FILE exactly once.")
+        path = Path(args[args.index(option) + 1]).resolve()
+        if path.is_relative_to(STAGING.resolve()):
+            fail("keep Avatar source files outside the installer staging directory.")
+        paths.append(path)
+    if not paths[0].is_dir() or not paths[1].is_file():
+        fail("the Avatar distribution or index is missing.")
+    return tuple(paths)
+
+
+def include_avatar(source, index, payload, sign=False):
+    try:
+        pin = avatar_payload.stage(source, index, payload)
+        if sign:
+            # Never change an already indexed companion. The release input must be final.
+            for info in sign_windows.signatures(program_files(payload / "Avatar")):
+                if sign_windows.problem(info):
+                    fail("prepare and sign the Avatar distribution before generating its content index.")
+    except (OSError, ValueError, sign_windows.SignError) as exc:
+        fail(f"could not stage OpenStage Avatar. {exc}")
+    say(f"  OpenStage Avatar verified, bridge SHA-256 {pin}")
+    return pin
+
+
 def main():
     if "--check-signatures" in sys.argv:
         at = sys.argv.index("--check-signatures")
@@ -554,6 +587,7 @@ def main():
             say("  " + p)
         say("Every file that should be signed is signed and timestamped." if not problems else f"{len(problems)} problems.")
         return 1 if problems else 0
+    companion = avatar_inputs(sys.argv[1:])
     check_tools_named()
     trial = "--trial" in sys.argv
     version = sys.argv[sys.argv.index("--version") + 1] if "--version" in sys.argv else None
@@ -566,10 +600,11 @@ def main():
     stage()
     if sign:
         sign_payload()
+    avatar_pin = include_avatar(*companion, PAYLOAD, sign) if companion else None
     if "--stage-only" in sys.argv:
         say(f"\nThe files are in {PAYLOAD}")
         return 0
-    build(trial, version, sign)
+    build(trial, version, sign, avatar_pin)
     return 0
 
 

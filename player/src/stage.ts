@@ -550,7 +550,7 @@ export class StageRenderer {
         break;
       case "video":
       case "audio":
-        node = buildMedia(doc, obj, (id) => this.behavior.onMediaEnded?.(id), this.descriptionHost(obj));
+        node = buildMedia(doc, obj, (id) => this.behavior.onMediaEnded?.(id), this.descriptionHost(obj), this.behavior.editing);
         break;
       case "embed":
         node = buildEmbed(doc, obj, !!this.behavior.editing);

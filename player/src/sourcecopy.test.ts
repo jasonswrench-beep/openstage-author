@@ -4,7 +4,26 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { editableCopyFiles, includeCourseAsset, mayBePublished, referencedAssets } from "./sourcecopy.ts";
+import { avatarCaptions, editableCopyFiles, includeCourseAsset, mayBePublished, referencedAssets } from "./sourcecopy.ts";
+
+test("offline caption copies are bounded and limited to published Avatar tracks", () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "avatar-captions-"));
+  try {
+    mkdirSync(path.join(dir, "assets/captions"), {recursive:true});
+    const valid = "assets/captions/avatar-1-2.vtt";
+    const vtt = "WEBVTT\n\n00:00:00.000 --> 00:00:01.000\nHello\n";
+    const entries = new Map([
+      [valid, vtt], ["assets/captions/avatar-1-3.vtt", "not a track"],
+      ["assets/captions/avatar-1-4.vtt", vtt + "x".repeat(256001)],
+      ["assets/captions/private.vtt", vtt], ["project.json", vtt],
+    ]);
+    for (const [name, text] of entries) writeFileSync(path.join(dir, name), text);
+    writeFileSync(path.join(dir, "assets/captions/avatar-1-5.vtt"), vtt);
+    assert.deepEqual(avatarCaptions(dir, new Set([...entries.keys(), "../private.vtt", "assets/captions/avatar-1-6.vtt"])), {[valid]:vtt});
+  } finally {
+    rmSync(dir, {recursive:true, force:true});
+  }
+});
 
 test("hidden, reserved, recording and operating-system paths are never published", () => {
   for (const rel of [

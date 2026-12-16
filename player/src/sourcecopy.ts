@@ -6,8 +6,27 @@
 // not a recording (captures/, events.jsonl), not the files operating systems leave in folders (desktop.ini, Thumbs.db, .DS_Store),
 // and not anything else an author keeps there. The course's own assets/ copy leaves the same things out.
 
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync, lstatSync, realpathSync } from "node:fs";
 import path from "node:path";
+
+/** A file:// page cannot always load a sibling WebVTT track. Keep a bounded copy of
+ * the generated caption files already in the output, never author source files. */
+export function avatarCaptions(outDir: string, used: ReadonlySet<string>): Record<string, string> {
+  const tracks: Record<string, string> = {};
+  const root = realpathSync(outDir);
+  let remaining = 6_000_000;
+  for (const name of used) {
+    if (!/^assets\/captions\/avatar-\d+-\d+\.vtt$/.test(name)) continue;
+    const file = path.join(root, name);
+    const info = lstatSync(file, { throwIfNoEntry: false });
+    if (!info?.isFile() || info.size > Math.min(remaining, 256_000) || realpathSync(file) !== file) continue;
+    const text = readFileSync(file, "utf8");
+    if (!/^\uFEFF?WEBVTT(?:[ \t\r\n]|$)/.test(text)) continue;
+    tracks[name] = text;
+    remaining -= info.size;
+  }
+  return tracks;
+}
 
 /** Files the operating system leaves in folders, which never belong in a course. Compared without case. */
 const OS_FILES = new Set(["desktop.ini", "thumbs.db", "ehthumbs.db", ".ds_store"]);

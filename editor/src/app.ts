@@ -50,6 +50,7 @@ import { groupBox } from "./group.ts";
 import { ALIGNMENTS } from "./align.ts";
 import { readPassage } from "../../player/src/passage.ts";
 import { extraWordsOf, LIMITS, QUIZ_KINDS, quizKind, type QuestionEdit } from "./questionedit.ts";
+import { placeAvatars } from "./avatar-place-dialog.ts";
 import { clockText, FORMAT_VERSION, Model, narratedName, type Change, type AvatarClip, type AvatarBatch, type AvatarRevisions } from "./model.ts";
 import { askNewProject } from "./newproject.ts";
 import { openNarration } from "./narrationdialog.ts";
@@ -386,7 +387,7 @@ export class App {
     // Remembered so that a redraw that loses focus can put it where Tab was taking it (see keepFocus).
     document.addEventListener("keydown", (e) => { if (e.key === "Tab") this.lastTab = { at: Date.now(), back: e.shiftKey }; }, true);
     document.addEventListener("focusin", (e) => { const k = (e.target as HTMLElement).dataset?.["key"]; if (k) this.lastKey = k; }, true);
-    backend.guardClose(() => this.model?.dirty ?? false);
+    backend.guardClose(() => this.model?.dirty ?? false, () => this.avatarPending);
     this.updateChrome();
   }
 
@@ -492,6 +493,8 @@ export class App {
       recordScreen: cmd({ label: "Record the screen (OpenScreen)...", icon: "video", title: "Record the screen, and check that this computer is ready to record", run: () => void this.openRecorderDialog() }),
       game: cmd({ label: "Game...", icon: "gamepad-2", title: "Add a ready-made game after this slide: a quiz board, a prize ladder, an escape room or an order challenge", run: () => void this.addSlide("games"), enabled: open }),
       addAvatar: cmd({ label: "Add talking avatar...", title: "Choose a talking head, voice and script in OpenStage Avatar", icon: "user-round", run: () => void this.editAvatar(false), enabled: () => this.avatarAvailable && !this.avatarPending && Boolean(this.model?.layer) }),
+      placeAvatar: cmd({ label: "Place avatar...", title: "Position the selected avatar on this slide", icon: "user-round", run: () => void this.positionAvatar(), enabled: () => free() && !this.avatarPending && Boolean(this.model?.canPlaceAvatar) }),
+      placeAvatars: cmd({ label: "Place avatars across slides...", title: "Review placement of unlocked, ungrouped, upright avatars", icon: "user-round", run: () => void this.positionAvatar("all"), enabled: () => free() && !this.avatarPending && Boolean(this.model?.hasAvatarPositions) }),
       editScripts: cmd({ label: "Edit avatar scripts...", title: "Revise narration across slides and render only changed videos", icon: "user-round", run: () => void this.editAvatar(false, true), enabled: () => this.avatarAvailable && !this.avatarPending && Boolean(this.model?.layer) }),
       editAvatar: cmd({ label: "Edit avatar video...", title: "Reopen the selected avatar and update its video, captions and transcript", icon: "user-round", run: () => void this.editAvatar(true), enabled: () => this.avatarAvailable && !this.avatarPending && Boolean(this.model?.selectedAvatar) }),
       presenter: cmd({ label: "Presenter...", icon: "user-round", title: "A presenter speaks the narration of a text on this slide, made into a video. With a presenter clip chosen, make it again when its words have changed", run: () => void this.editPresenter(), enabled: () => Boolean(this.model?.slide) }),
@@ -546,7 +549,7 @@ export class App {
         c.preview, c.publish, c.publishStyle, c.a11yBlockers,
       ] },
       { id: "edit", label: "Edit", items: [c.undo, c.redo, "-", c.editText, "-", ...this.objectEntries()] },
-      { id: "insert", label: "Insert", items: [c.insertGallery, ...(this.avatarAvailable ? [c.addAvatar, c.editAvatar, c.editScripts] : []), "-", ...c.addObjects, "-", c.recordScreen, c.game, c.quizFromFile, c.interactiveVideo, ...(this.presenterAddon ? [c.presenter] : [])] },
+      { id: "insert", label: "Insert", items: [c.insertGallery, ...(this.avatarAvailable ? [c.addAvatar, c.editAvatar, c.editScripts] : []), c.placeAvatar, c.placeAvatars, "-", ...c.addObjects, "-", c.recordScreen, c.game, c.quizFromFile, c.interactiveVideo, ...(this.presenterAddon ? [c.presenter] : [])] },
       { id: "slide", label: "Slide", items: [
         c.newSlide, c.duplicateSlide, c.changeLayout, c.slideUp, c.slideDown, c.deleteSlide, "-",
         c.goToSlide, c.newSection, c.moveToSection, c.renameSection, c.sortSection, c.sectionUp, c.sectionDown, c.removeSection, "-",
@@ -568,7 +571,7 @@ export class App {
   }
 
   private objectMenuEntries(): MenuEntry[] {
-    return [this.c.editText, ...(this.avatarAvailable && this.model?.selectedAvatar ? [this.c.editAvatar] : []), "-", ...this.objectEntries()];
+    return [this.c.editText, ...(this.avatarAvailable && this.model?.selectedAvatar ? [this.c.editAvatar] : []), ...(this.model?.selectedAvatar ? [this.c.placeAvatar] : []), "-", ...this.objectEntries()];
   }
 
   /** A right-click on the canvas where there is nothing: paste, select all, or add something. */
@@ -2599,6 +2602,8 @@ ${errorText(err)}`);
     this.setEnabled(remove, captions !== "");
     const transcript = parseBody(String(o.content["transcript"] ?? ""));
     return [h("fieldset", {}, h("legend", { text: o.type === "video" ? "Video" : "Audio" }),
+      ...(m.canPlaceAvatar && o.id === m.object?.id ?
+        [this.small("Place avatar...", "Check size and position on the slide", () => void this.positionAvatar())] : []),
       ...(this.avatarAvailable && !this.avatarPending && m.selectedAvatar && o.id === m.object?.id ? [this.small("Edit avatar video...", "Revise the script, presenter or voice in Avatar", () => void this.editAvatar(true))] : []),
       h("p", { class: "note", text: "File: " + String(o.content["src"] ?? "") }),
       h("p", { class: "note", id: "caption-state", text: captions ? `Captions: ${captions}` : "Captions: none" }),
@@ -3729,6 +3734,31 @@ ${errorText(err)}`);
     this.afterDialog("insert");
   }
 
+  private async positionAvatar(scope: "selected" | "all" | ReadonlySet<OSObject> = "selected"): Promise<void> {
+    const m = this.model;
+    const added = typeof scope !== "string";
+    if (!m || this.working || (this.avatarPending && !added)) return;
+    const rows = m.avatarPositions(scope);
+    if (!rows.length) {
+      this.announce("Choose an unlocked, ungrouped avatar with no rotation to adjust its placement.");
+      return;
+    }
+    try {
+      if (!(await placeAvatars(m, rows, backend, added))) {
+        this.announce(added ? "Initial placement kept. Save the project to keep the new videos." : "Placement unchanged.");
+        return;
+      }
+      const count = this.model === m && !this.working ? m.applyAvatarPositions(rows) : null;
+      this.announce(count === null ? "The project changed. Reopen Place avatar to try again." :
+        count ? "Placed " + count + (count === 1 ? " avatar." : " avatars.") + " Undo restores the previous placement. Save the project to keep the change." :
+        added ? "Placement kept. Save the project to keep the new videos." : "Placement unchanged.");
+    } catch (err) {
+      this.announce("Placement preview could not open. " + errorText(err));
+    } finally {
+      this.afterDialog("insert");
+    }
+  }
+
   private async editAvatar(replace: boolean, revise = false): Promise<void> {
     const m = this.model;
     if (!this.avatarAvailable || !m?.layer || this.working || this.avatarPending) return;
@@ -3761,8 +3791,8 @@ ${errorText(err)}`);
       wait.showModal();
       this.updateChrome();
       const clip = await invoke<AvatarClip | AvatarBatch | AvatarRevisions | null>("edit_avatar", {
-        slides: revise ? { scripts: scripts.map(({ number, title, src, obj }) =>
-          ({ number, title, src, description: obj.accessibility.altText ?? "", selected: obj === selected })) } :
+        slides: revise ? { scripts: scripts.map(({ number, title, src, saved, obj, slideId, layerId }) =>
+          ({ number, title, src, saved, identity: JSON.stringify([slideId, layerId, obj.id]), description: obj.accessibility.altText ?? "", selected: obj === selected })) } :
           targets.length ? targets.map(({ number, title, occupied }) => ({ number, title, occupied })) : null,
         dir: m.dir, previous, seed: replace || revise ? null : m.avatarSeed,
         description: replace ? selected?.accessibility.altText ?? "" : null,
@@ -3784,7 +3814,8 @@ ${errorText(err)}`);
       }
       if ("updates" in clip) throw new Error("Unexpected script revisions.");
       if ("clips" in clip) {
-        if (changed || !m.applyAvatarBatch(clip, targets)) {
+        const added = new Set<OSObject>();
+        if (changed || !m.applyAvatarBatch(clip, targets, added)) {
           const message = "The destination slides changed or Author is busy. No slides were updated. The videos are in " + m.dir + "/assets/video.";
           this.announce(message);
           window.alert(message);
@@ -3792,6 +3823,7 @@ ${errorText(err)}`);
           const n = clip.clips.length;
           this.announce("Added " + n + (n === 1 ? " talking avatar." : " talking avatars.") +
             " Undo removes the whole group. Review placement and accessibility, then save the project.");
+          await this.positionAvatar(added);
         }
         return;
       }
@@ -3803,6 +3835,7 @@ ${errorText(err)}`);
       }
       this.announce(replace ? "Avatar video, captions and transcript updated. Save your project to keep the change." :
         "Talking avatar added with captions and transcript. Review its placement and accessibility, then save the project.");
+      if (!replace && m.object) await this.positionAvatar(new Set([m.object]));
     } catch (err) {
       wait.close();
       const message = "Could not return the avatar. " + errorText(err);
@@ -3811,6 +3844,7 @@ ${errorText(err)}`);
     } finally {
       wait.remove();
       this.avatarPending = false;
+      if (this.model === m && m.selectedAvatar) this.renderProps();
       this.updateChrome();
       this.afterDialog("insert");
     }
@@ -5997,7 +6031,7 @@ ${errorText(err)}`);
   private onGlobalKey(e: KeyboardEvent): void {
     const target = e.target as HTMLElement;
     // Editing a recording has keys of its own (Ctrl+S saves the edit, Ctrl+Z undoes it, F6 moves between its parts). None of them is for the course.
-    if (target.closest(".recording-editor") || target.closest(".captions-dialog")) return;
+    if (target.closest(".recording-editor, .captions-dialog, .avatar-place")) return;
     const typing = target.matches("input:not([type=checkbox]), textarea, select");
     const mod = e.ctrlKey || e.metaKey;
     if (mod && e.key.toLowerCase() === "s") { e.preventDefault(); void this.save(); }

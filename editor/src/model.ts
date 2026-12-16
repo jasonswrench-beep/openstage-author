@@ -32,6 +32,7 @@ import { fillQuiz } from "./questionfill.ts";
 import { buildChapters, buildChoiceMoment, buildHotspotMoment, buildQuestionMoment, choiceProblem, hotspotProblem, layersOpenedBy, MOMENT_WORDS, momentsOf, nextTag, questionProblem, timeInWords, videoBox, type Built, type Moment, type VideoMomentSpec } from "./interactivevideo.ts";
 import { applyEdit, quizKind, type QuestionEdit } from "./questionedit.ts";
 import { alignBoxes, ALIGNMENTS, bounds, distributeBoxes, type Alignment, type Box } from "./align.ts";
+import { frameOf, inside, preset, sameFrame, type Frame } from "./avatar-place.ts";
 import { expandGroups, groupBox, loneGroups, scaleBoxes, unitsOf, wholeGroup } from "./group.ts";
 import { describeAnimation, describeSlideTransition, validDuration, type Phase } from "./animation.ts";
 import { DEFAULT_DURATION, EFFECTS } from "../../player/src/animation.ts";
@@ -191,10 +192,19 @@ const nextNumber = (ids: string[], prefix: string): number =>
     return m ? Math.max(max, Number(m[1])) : max;
   }, 0) + 1;
 
+export type AvatarPosition = {
+  slide: Slide; layer: Layer; obj: OSObject; number: number; title: string;
+  snapshot: string; frame: Frame;
+};
+
 export type AvatarClip = { src: string; captions: string; transcript: string; description?: string | null };
 export type AvatarRevisions = { changed: number[]; updates: AvatarClip[] };
-export type AvatarBatch = { clips: AvatarClip[]; size: "Corner" | "Medium" | "Full height"; side: "Left" | "Center" | "Right" };
+export type AvatarBatch = { clips: AvatarClip[]; size: "Corner" | "Half height" | "Medium" | "Full height"; side: "Left" | "Center" | "Right" };
 const avatarVideo = /^assets\/video\/avatar-\d+-\d+\.(?:mp4|webm)$/;
+
+function placeableAvatar(obj: OSObject): boolean {
+  return obj.type === "video" && !obj.locked && !obj.group && !obj.geometry.rotation && avatarVideo.test(String(obj.content["src"]));
+}
 
 function setAvatarContent(obj: OSObject, clip: AvatarClip) {
   obj.content = { ...obj.content, src: clip.src, captions: clip.captions, transcript: buildBody(clip.transcript) };
@@ -2043,13 +2053,22 @@ export class Model {
 
   /** One row per unlocked video. Duplicated slides can share a source but have independent scripts. */
   avatarScripts() {
-    return this.slides.flatMap((slide, i) => [slide.baseLayer, ...slide.layers].flatMap(layer =>
-      layer.objects.flatMap(obj => {
-        const src = String(obj.content["src"] ?? "");
-        if (obj.type !== "video" || obj.locked || !avatarVideo.test(src)) return [];
-        const title = layer === slide.baseLayer ? slide.name : slide.name + " / " + layer.name;
-        return [{ number: i + 1, title, src, slideId: slide.id, layerId: layer.id, obj, snapshot: JSON.stringify(obj) }];
-      })));
+    return this.docs.flatMap(({ slide, savedCompact }, i) => {
+      // Use the last successful save, even if other text or geometry on the slide is dirty.
+      const saved = savedCompact ? JSON.parse(savedCompact) as Slide : null;
+      const layers = saved ? [saved.baseLayer, ...saved.layers] : [];
+      return [slide.baseLayer, ...slide.layers].flatMap(layer => {
+        const original = layers.find(l => l.id === layer.id);
+        const sources = new Map(original?.objects.filter(o => o.type === "video").map(o => [o.id, o.content["src"]]));
+        return layer.objects.flatMap(obj => {
+          const src = String(obj.content["src"] ?? "");
+          if (obj.type !== "video" || obj.locked || !avatarVideo.test(src)) return [];
+          const title = layer === slide.baseLayer ? slide.name : slide.name + " / " + layer.name;
+          return [{ number: i + 1, title, src, saved: sources.get(obj.id) === src,
+            slideId: slide.id, layerId: layer.id, obj, snapshot: JSON.stringify(obj) }];
+        });
+      });
+    });
   }
 
   applyAvatarRevisions(reply: AvatarRevisions, expected: ReturnType<Model["avatarScripts"]>): boolean {
@@ -2074,6 +2093,52 @@ export class Model {
     return true;
   }
 
+  get canPlaceAvatar(): boolean {
+    return this.selected.length === 1 && !!this.object && placeableAvatar(this.object);
+  }
+
+  get hasAvatarPositions(): boolean {
+    return this.docs.some(({ slide }) => [slide.baseLayer, ...slide.layers].some(layer => layer.objects.some(placeableAvatar)));
+  }
+
+  /** Each occurrence is independent, even when two slides reuse a video. */
+  avatarPositions(scope: "selected" | "all" | ReadonlySet<OSObject> = "selected"): AvatarPosition[] {
+    const rows: AvatarPosition[] = [];
+    const selected = this.object;
+    for (const [i, { slide }] of this.docs.entries()) {
+      if (scope === "selected" && slide.id !== this.sel.slideId) continue;
+      for (const layer of [slide.baseLayer, ...slide.layers]) {
+        for (const obj of layer.objects) {
+          if (!placeableAvatar(obj)) continue;
+          if (scope === "selected" ? obj !== selected : scope !== "all" && !scope.has(obj)) continue;
+          const title = layer === slide.baseLayer ? slide.name : slide.name + " / " + layer.name;
+          rows.push({ slide, layer, obj, title, number: i + 1, snapshot: JSON.stringify(obj), frame: frameOf(obj.geometry) });
+        }
+      }
+    }
+    return rows;
+  }
+
+  /** Validate all changed objects before creating one undo step. No media rewrite. */
+  applyAvatarPositions(rows: AvatarPosition[]): number | null {
+    if (new Set(rows.map(row => row.obj)).size !== rows.length) return null;
+    const changed: AvatarPosition[] = [];
+    for (const row of rows) {
+      const { slide, layer, obj, frame } = row;
+      if (this.docs[row.number - 1]?.slide !== slide || ![slide.baseLayer, ...slide.layers].includes(layer) ||
+          !layer.objects.includes(obj) || !placeableAvatar(obj) || JSON.stringify(obj) !== row.snapshot) return null;
+      if (sameFrame(obj.geometry, frame)) continue;
+      if (!inside(frame, this.project.stage)) return null;
+      changed.push(row);
+    }
+    if (changed.length) {
+      this.record("");
+      for (const { obj, frame } of changed) obj.geometry = { ...obj.geometry, ...frameOf(frame) };
+      this.emit({ kind: "structure" });
+    }
+    return changed.length;
+  }
+
   /** Snapshot the actual slide order, including locked avatars on any layer. */
   avatarTargets() {
     const start = this.docs.findIndex(d => d.id === this.sel.slideId);
@@ -2085,7 +2150,7 @@ export class Model {
     }));
   }
 
-  applyAvatarBatch(batch: AvatarBatch, expected: ReturnType<Model["avatarTargets"]>): boolean {
+  applyAvatarBatch(batch: AvatarBatch, expected: ReturnType<Model["avatarTargets"]>, added?: Set<OSObject>): boolean {
     const { clips, size, side } = batch;
     const targets = this.avatarTargets();
     if (!clips.length || clips.length > targets.length || new Set(clips.map(c => c.src)).size !== clips.length) return false;
@@ -2095,24 +2160,21 @@ export class Model {
           t.title !== original.title || !avatarVideo.test(clip.src) || !clip.transcript.trim() || !clip.captions) return false;
     }
 
-    const stage = this.project.stage;
-    const fraction = { Corner: 0.36, Medium: 0.72, "Full height": 1 }[size];
-    const height = Math.round(Math.min(stage.height * fraction, stage.width * 1192 / 960));
-    const width = Math.min(stage.width, Math.round(height * 960 / 1192));
-    const space = stage.width - width;
-    const inset = Math.min(Math.round(stage.width * 0.04), Math.floor(space / 2));
-    const x = side === "Center" ? Math.round(space / 2) : side === "Left" ? inset : space - inset;
+    const frame = preset(this.project.stage, size, side);
     const alloc = this.allocator();
     const pending = clips.map((clip, i) => {
       const layer = this.docs[targets[i]!.number - 1]!.slide.baseLayer;
       const obj = newMedia("video", this.placement(alloc.object(), layer), clip.src);
       setAvatarContent(obj, clip);
       obj.name = "Talking avatar";
-      obj.geometry = { ...obj.geometry, x, y: stage.height - height, width, height };
+      obj.geometry = { ...obj.geometry, ...frame };
       return { obj, layer };
     });
     this.record("");
-    for (const { obj, layer } of pending) layer.objects.push(obj);
+    for (const { obj, layer } of pending) {
+      layer.objects.push(obj);
+      added?.add(obj);
+    }
     const objectId = pending[0]!.obj.id;
     this.sel = { ...this.sel, objectId };
     this.emit({ kind: "structure", objectId });

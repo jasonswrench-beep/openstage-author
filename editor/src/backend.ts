@@ -7,7 +7,7 @@ import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { documentDir } from "@tauri-apps/api/path";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { confirm as confirmDialog, open as openDialog, save as saveDialog } from "@tauri-apps/plugin-dialog";
+import { confirm as confirmDialog, message as messageDialog, open as openDialog, save as saveDialog } from "@tauri-apps/plugin-dialog";
 import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
 import { parseMade, parsePlugins, parseServiceAnswer, type MadeAnswer, type PluginList, type ServiceAnswer, type ServiceId } from "./aiservices.ts";
 import type { FileText, OpenedProject } from "./model.ts";
@@ -324,7 +324,7 @@ export interface Backend {
   confirm(message: string): Promise<boolean>;
   setTitle(title: string): Promise<void>;
   /** Called with a function that returns true if closing would lose work. */
-  guardClose(hasUnsaved: () => boolean): void;
+  guardClose(hasUnsaved: () => boolean, editingAvatar?: () => boolean): void;
 }
 
 const isTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -606,8 +606,13 @@ const tauriBackend: Backend = {
   onHotkey: (listener) => listen<string>("hotkey", (e) => listener(e.payload)),
   confirm: async (message) => testConfirm(message) ?? confirmDialog(message, { title: "OpenStage Author", kind: "warning" }),
   setTitle: (title) => getCurrentWindow().setTitle(title),
-  guardClose(hasUnsaved) {
+  guardClose(hasUnsaved, editingAvatar) {
     void getCurrentWindow().onCloseRequested(async (event) => {
+      if (editingAvatar?.()) {
+        event.preventDefault();
+        await messageDialog("Finish saving in Avatar or close its window before closing Author. Your slide is waiting for the result.", { title: "Avatar edit in progress", kind: "warning" });
+        return;
+      }
       if (hasUnsaved() && !(await confirmDialog("You have unsaved changes. Close anyway?", { title: "OpenStage Author", kind: "warning" }))) {
         event.preventDefault();
       }
@@ -948,9 +953,9 @@ const previewBackend: Backend = {
   async setTitle(title) {
     document.title = title;
   },
-  guardClose(hasUnsaved) {
+  guardClose(hasUnsaved, editingAvatar) {
     window.addEventListener("beforeunload", (e) => {
-      if (hasUnsaved()) e.preventDefault();
+      if (hasUnsaved() || editingAvatar?.()) e.preventDefault();
     });
   },
 };
