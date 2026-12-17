@@ -1,12 +1,14 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Copy a frozen Avatar distribution and bind its launch catalog to the Windows editor."""
+"""Check a frozen OpenStage Avatar distribution, and bind its launch catalog to a trial build of the Windows editor.
+
+Avatar has its own installer. A release of Author carries none of it and accepts a copy whose catalog is signed (avatar_trust.rs).
+A trial build cannot ask for a signature, so it is compiled with the hash of the one catalog it accepts."""
 import hashlib
 import json
 import os
 from pathlib import Path, PurePosixPath
 import re
 import stat
-import tempfile
 
 BRIDGE = "AuthorBridge.json"
 PIN = "OPENSTAGE_AVATAR_BRIDGE_SHA256"
@@ -87,30 +89,21 @@ def _check_tree(root, index):
         raise ValueError("Missing or extra Avatar distribution files")
 
 
-def stage(source, index_path, payload):
-    source, index_path, payload = map(Path, (source, index_path, payload))
-    target = payload / "Avatar"
-    if target.exists() or payload.resolve().is_relative_to(source.resolve()):
-        raise ValueError("Avatar needs a new destination outside its source")
+def verify(source, index_path):
+    """Every file against the index, and the launch catalog against both. Returns the catalog's SHA-256."""
+    source, index_path = map(Path, (source, index_path))
     index = read_index(index_path)
     _check_tree(source, index)
-    _check_catalog(source, index)
-    payload.mkdir(parents=True, exist_ok=True)
-    # Write under a temporary sibling. An interrupted build cannot appear complete.
-    with tempfile.TemporaryDirectory(dir=payload.parent) as scratch:
-        root = Path(scratch) / "Avatar"
-        for key, record in index.items():
-            dest = root / key
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            digest = hashlib.sha256()
-            with (source / key).open("rb") as src, dest.open("xb") as out:
-                while chunk := src.read(1024 * 1024):
-                    digest.update(chunk)
-                    out.write(chunk)
-                if out.tell() != record["bytes"] or digest.hexdigest() != record["sha256"]:
-                    raise ValueError("Changed Avatar distribution file " + key)
-        pin = _check_catalog(root, index)
-        root.rename(target)
+    pin = _check_catalog(source, index)
+    for key, record in index.items():
+        digest = hashlib.sha256()
+        size = 0
+        with (source / key).open("rb") as src:
+            while chunk := src.read(1024 * 1024):
+                digest.update(chunk)
+                size += len(chunk)
+        if size != record["bytes"] or digest.hexdigest() != record["sha256"]:
+            raise ValueError("Changed Avatar distribution file " + key)
     return pin
 
 

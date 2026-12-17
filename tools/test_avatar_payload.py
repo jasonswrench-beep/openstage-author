@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Exercise optional companion packaging with tiny disposable fixtures."""
+"""Exercise the check of a separately installed companion with tiny disposable fixtures."""
 import hashlib
 import json
 from pathlib import Path
@@ -21,7 +21,7 @@ class Companion(unittest.TestCase):
         self.source = self.base / "Companion & voices"
         self.payload = self.base / "Installer" / "payload"
         self.index = self.base / "files.json"
-        self.args = ["--avatar-from", str(self.source), "--avatar-index", str(self.index)]
+        self.args = ["--trial", "--avatar-from", str(self.source), "--avatar-index", str(self.index)]
         self.files = {}
         for key in avatar.REQUIRED | {"Stock/example.png"}:
             self.put(key, key.encode())
@@ -38,46 +38,40 @@ class Companion(unittest.TestCase):
         self.put(avatar.BRIDGE, json.dumps(self.catalog).encode())
         self.index.write_text(json.dumps(self.files), encoding="utf8")
 
-    def stage(self):
-        return avatar.stage(self.source, self.index, self.payload)
+    def verify(self):
+        return avatar.verify(self.source, self.index)
 
-    def test_binds_the_exact_catalog_and_preserves_existing_stage(self):
-        self.assertEqual(self.stage(), self.files[avatar.BRIDGE]["sha256"])
-        target = self.payload / "Avatar"
-        for key in self.files:
-            self.assertEqual((self.source / key).read_bytes(), (target / key).read_bytes())
-        with self.assertRaises(ValueError):
-            self.stage()
+    def test_gives_the_exact_catalog_hash(self):
+        self.assertEqual(self.verify(), self.files[avatar.BRIDGE]["sha256"])
 
-    def test_same_length_media_change_leaves_no_partial_stage(self):
+    def test_same_length_media_change_is_refused(self):
         image = self.source / "Stock/example.png"
         image.write_bytes(b"x" * image.stat().st_size)
         with self.assertRaisesRegex(ValueError, "Changed"):
-            self.stage()
-        self.assertFalse((self.payload / "Avatar").exists())
+            self.verify()
 
     def test_missing_or_extra_media(self):
         extra = self.source / "more"
         extra.mkdir()
         (extra / "draft.txt").write_bytes(b"x")
         with self.assertRaisesRegex(ValueError, "extra"):
-            self.stage()
+            self.verify()
         (extra / "draft.txt").unlink()
         (self.source / "Stock/example.png").unlink()
         with self.assertRaisesRegex(ValueError, "Missing"):
-            self.stage()
+            self.verify()
 
     def test_stale_catalog_is_refused_even_when_index_is_new(self):
         self.put("bridge32.py", b"new")
         self.freeze()
         with self.assertRaisesRegex(ValueError, "disagree"):
-            self.stage()
+            self.verify()
 
     def test_uncatalogued_launch_module(self):
         self.put("workspace41.py", b"new")
         self.freeze()
         with self.assertRaisesRegex(ValueError, "omits"):
-            self.stage()
+            self.verify()
 
     def test_large_program_inventory_uses_bounded_batches(self):
         sign = installer.sign_windows
@@ -102,7 +96,7 @@ class Companion(unittest.TestCase):
         self.catalog["protocol"] = 2
         self.freeze()
         with self.assertRaisesRegex(ValueError, "Incompatible"):
-            self.stage()
+            self.verify()
 
     def test_bad_paths_and_duplicate_records(self):
         for key in ("../x", "C:/x", "x\\y", "stock/example.png", "Start.cmd", "a.pyc", "/x"):
@@ -121,11 +115,14 @@ class Companion(unittest.TestCase):
             avatar.editor_env(env, "bad")
 
     def test_incomplete_or_ambiguous_input(self):
-        for args in (self.args[:2], self.args[2:], self.args[:-1], self.args*2):
+        for args in (self.args[:3], ["--trial", *self.args[3:]], self.args[:-1], self.args*2):
             with self.subTest(args=args), self.assertRaises(SystemExit):
                 installer.avatar_inputs(args)
-        with patch.object(installer, "STAGING", self.base), self.assertRaises(SystemExit):
-            installer.avatar_inputs(self.args)
+
+    def test_a_release_cannot_be_tied_to_an_unsigned_companion(self):
+        for args in (self.args[1:], [*self.args, "--sign"]):
+            with self.subTest(args=args), self.assertRaises(SystemExit):
+                installer.avatar_inputs(args)
 
     def run_build(self, flags):
         with (patch.object(sys, "argv", ["build_installer.py", *flags]),
@@ -142,9 +139,9 @@ class Companion(unittest.TestCase):
         self.run_build([]).assert_called_once_with(False, None, False, None)
         self.assertFalse((self.payload / "Avatar").exists())
 
-    def test_combined_passes_digest_to_compiler(self):
-        self.run_build(self.args).assert_called_once_with(False, None, False, self.files[avatar.BRIDGE]["sha256"])
+    def test_a_trial_passes_the_digest_and_carries_no_companion(self):
+        self.run_build(self.args).assert_called_once_with(True, None, False, self.files[avatar.BRIDGE]["sha256"])
+        self.assertFalse((self.payload / "Avatar").exists())
 
     def test_stage_only_never_compiles(self):
         self.run_build([*self.args, "--stage-only"]).assert_not_called()
-        self.assertTrue((self.payload / "Avatar" / avatar.BRIDGE).is_file())

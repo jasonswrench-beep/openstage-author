@@ -1,6 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
-//! The Windows build pins one local Avatar launch catalog at compile time.
-//! No settings, project paths or runtime environment variables select the companion.
+//! Finds the separately installed OpenStage Avatar and decides whether it may be started.
+//!
+//! Avatar has its own installer and its own releases. Its installer writes its folder to the registry, which only says where to look.
+//! Trust comes from AuthorBridge.dll in that folder: a file with no code that carries Avatar's launch catalog as a resource and is signed
+//! like every OpenStage program (avatar_trust.rs). Each launch file then has to match the hash the signed catalog gives.
+//!
+//! A trial build made with OPENSTAGE_AVATAR_BRIDGE_SHA256 looks only for the trial copy of Avatar, which is not signed, and accepts only the
+//! catalog with that exact hash. No project, page or runtime environment variable selects the companion.
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::{
@@ -9,10 +15,14 @@ use std::{
     path::{Path, PathBuf},
 };
 
-const UNAVAILABLE: &str =
-    "OpenStage Avatar is unavailable. Restore the matching Avatar components and restart Author.";
+#[path = "avatar_trust.rs"]
+mod trust;
+
+const UNAVAILABLE: &str = "OpenStage Avatar is not installed, or its files have changed. Install OpenStage Avatar again and restart Author.";
 const ENTRY: &str = "OpenStage_Avatar.pyw";
 const PYTHON: &str = "Runtime/Python/pythonw.exe";
+const SIGNED_CATALOG: &str = "AuthorBridge.dll";
+const MAX_CATALOG: usize = 65536;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -56,24 +66,36 @@ fn local_file(root: &Path, name: &str) -> Option<PathBuf> {
     Some(path)
 }
 
-fn installed(folder: &Path, pin: &str) -> Option<(PathBuf, PathBuf)> {
-    if !folder.is_absolute() || pin.len() != 64 {
-        return None;
-    }
-    let root = folder.join("Avatar");
-    let info = fs::symlink_metadata(&root).ok()?;
-    if !info.is_dir() || !plain(&info) {
-        return None;
-    }
-    let catalog = local_file(&root, "AuthorBridge.json")?;
-    if fs::metadata(&catalog).ok()?.len() > 65536 {
+/// The Avatar folder, when it is a real local folder.
+fn local_root(root: &Path) -> Option<()> {
+    let info = fs::symlink_metadata(root).ok()?;
+    (root.is_absolute() && info.is_dir() && plain(&info)).then_some(())
+}
+
+/// A trial: the catalog file itself, with the hash this build was made for.
+fn pinned(root: &Path, pin: &str) -> Option<(PathBuf, PathBuf)> {
+    local_root(root)?;
+    let catalog = local_file(root, "AuthorBridge.json")?;
+    if pin.len() != 64 || fs::metadata(&catalog).ok()?.len() > MAX_CATALOG as u64 {
         return None;
     }
     let bytes = fs::read(catalog).ok()?;
     if format!("{:x}", Sha256::digest(&bytes)) != pin {
         return None;
     }
-    let data: Catalog = serde_json::from_slice(&bytes).ok()?;
+    launchable(root, &bytes)
+}
+
+/// A release: the catalog inside the signed file.
+fn signed(root: &Path) -> Option<(PathBuf, PathBuf)> {
+    local_root(root)?;
+    let bytes = trust::signed_catalog(&local_file(root, SIGNED_CATALOG)?, MAX_CATALOG).ok()?;
+    launchable(root, &bytes)
+}
+
+/// The folder and its Python, when every file the trusted catalog names is there and unchanged.
+fn launchable(root: &Path, catalog: &[u8]) -> Option<(PathBuf, PathBuf)> {
+    let data: Catalog = serde_json::from_slice(catalog).ok()?;
     if data.protocol != 1
         || ![
             ENTRY,
@@ -88,7 +110,7 @@ fn installed(folder: &Path, pin: &str) -> Option<(PathBuf, PathBuf)> {
         return None;
     }
     for (name, hash) in data.files {
-        let mut f = fs::File::open(local_file(&root, &name)?).ok()?;
+        let mut f = fs::File::open(local_file(root, &name)?).ok()?;
         if f.metadata().ok()?.len() > 32 * 1024 * 1024 {
             return None;
         }
@@ -98,8 +120,7 @@ fn installed(folder: &Path, pin: &str) -> Option<(PathBuf, PathBuf)> {
             return None;
         }
     }
-    let python = root.join(PYTHON);
-    Some((root, python))
+    Some((root.to_owned(), root.join(PYTHON)))
 }
 
 pub(super) fn installation() -> Result<(PathBuf, PathBuf), String> {
@@ -119,15 +140,11 @@ pub(super) fn installation() -> Result<(PathBuf, PathBuf), String> {
         }
         return Err(UNAVAILABLE.into());
     }
-    if cfg!(windows) {
-        if let (Some(folder), Some(pin)) = (
-            crate::program_folder(),
-            option_env!("OPENSTAGE_AVATAR_BRIDGE_SHA256"),
-        ) {
-            return installed(&folder, pin).ok_or_else(|| UNAVAILABLE.to_owned());
-        }
-    }
-    Err(UNAVAILABLE.into())
+    let found = match option_env!("OPENSTAGE_AVATAR_BRIDGE_SHA256") {
+        Some(pin) => trust::install_folder(true).and_then(|root| pinned(&root, pin)),
+        None => trust::install_folder(false).and_then(|root| signed(&root)),
+    };
+    found.ok_or_else(|| UNAVAILABLE.to_owned())
 }
 
 #[cfg(test)]
@@ -147,7 +164,7 @@ mod tests {
         fs::create_dir(&dir).unwrap();
         let root = dir.join("Avatar");
         let mut files = BTreeMap::new();
-        assert!(installed(&dir, &"0".repeat(64)).is_none());
+        assert!(pinned(&root, &"0".repeat(64)).is_none());
         for name in [
             ENTRY,
             PYTHON,
@@ -166,19 +183,24 @@ mod tests {
             fs::write(root.join("AuthorBridge.json"), &bytes).unwrap();
             format!("{:x}", Sha256::digest(&bytes))
         };
-        assert!(installed(&dir, &put(2)).is_none());
+        assert!(pinned(&root, &put(2)).is_none());
         let pin = put(1);
         assert_eq!(
-            installed(&dir, &pin),
+            pinned(&root, &pin),
             Some((root.clone(), root.join(PYTHON)))
         );
-        assert!(installed(&dir, &"0".repeat(64)).is_none());
+        assert!(pinned(&root, &"0".repeat(64)).is_none());
         assert!(local_file(&root, "../Avatar/scripts48.py").is_none());
         fs::write(root.join(ENTRY), "changed").unwrap();
-        assert!(installed(&dir, &pin).is_none());
+        assert!(pinned(&root, &pin).is_none());
         fs::write(root.join(ENTRY), ENTRY).unwrap();
+        assert!(pinned(&root, &pin).is_some());
+        // The exact-hash route is a trial's. A release needs the signed file, and an unsigned one in its place is refused.
+        assert!(signed(&root).is_none());
+        fs::copy(root.join("AuthorBridge.json"), root.join(SIGNED_CATALOG)).unwrap();
+        assert!(signed(&root).is_none());
         fs::remove_file(root.join(PYTHON)).unwrap();
-        assert!(installed(&dir, &pin).is_none());
+        assert!(pinned(&root, &pin).is_none());
         fs::remove_dir_all(dir).unwrap();
     }
 }

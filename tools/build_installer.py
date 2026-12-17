@@ -59,7 +59,7 @@ OUT = DIST / "installer"
 
 # The exact release this build is, as its tag on GitHub has it without the v. Raise it for every release: the program shows it in About, and
 # Check for updates compares it with the newest published tag (editor/src-tauri/src/updates.rs, docs/UPDATE-CHECK.md).
-RELEASE = "1.1.0"
+RELEASE = "1.2.0"
 
 # The course tools' Python (the checker, the migrations, the Word review document and the rest): a version python.org still looks after.
 PYTHON_VERSION = "3.14.10"
@@ -508,7 +508,7 @@ def check_installer(setup):
     return problems
 
 
-def build(trial, version=None, sign=False, avatar_pin=None):
+def build(trial, version=None, sign=False, pin=None):
     say("Building the installer (the first time, Tauri downloads its installer maker)...")
     base = installer_config(trial, version, sign)
     if sign:
@@ -520,7 +520,7 @@ def build(trial, version=None, sign=False, avatar_pin=None):
     if done.returncode != 0:
         fail("the editor's web side did not build.")
     npx = "npx.cmd" if os.name == "nt" else "npx"
-    env = avatar_payload.editor_env(rust_environment(TAURI, OPENSTAGE_RELEASE=RELEASE), avatar_pin)
+    env = avatar_payload.editor_env(rust_environment(TAURI, OPENSTAGE_RELEASE=RELEASE), pin)
     done = subprocess.run([npx, "tauri", "build", "--bundles", "nsis", "--config", str(config)], cwd=EDITOR, env=env)
     if done.returncode != 0:
         fail("Tauri could not build the installer. Scroll up to see why.")
@@ -547,33 +547,27 @@ def build(trial, version=None, sign=False, avatar_pin=None):
 
 
 def avatar_inputs(args):
-    """Optional explicit inputs only. Do not pick up a developer's local installation."""
+    """The Avatar copy a trial build is tied to. Explicit inputs only: a developer's installed copy is never picked up."""
     if "--avatar-from" not in args and "--avatar-index" not in args:
         return None
+    if "--trial" not in args or "--sign" in args:
+        fail("--avatar-from and --avatar-index are for an unsigned --trial build. A release accepts the signed OpenStage Avatar and carries none of it.")
     paths = []
     for option in ("--avatar-from", "--avatar-index"):
         if args.count(option) != 1 or args.index(option) + 1 >= len(args) or args[args.index(option) + 1].startswith("--"):
             fail("provide both --avatar-from FOLDER and --avatar-index FILE exactly once.")
-        path = Path(args[args.index(option) + 1]).resolve()
-        if path.is_relative_to(STAGING.resolve()):
-            fail("keep Avatar source files outside the installer staging directory.")
-        paths.append(path)
+        paths.append(Path(args[args.index(option) + 1]).resolve())
     if not paths[0].is_dir() or not paths[1].is_file():
         fail("the Avatar distribution or index is missing.")
     return tuple(paths)
 
 
-def include_avatar(source, index, payload, sign=False):
+def avatar_pin(source, index):
     try:
-        pin = avatar_payload.stage(source, index, payload)
-        if sign:
-            # Never change an already indexed companion. The release input must be final.
-            for info in sign_windows.signatures(program_files(payload / "Avatar")):
-                if sign_windows.problem(info):
-                    fail("prepare and sign the Avatar distribution before generating its content index.")
-    except (OSError, ValueError, sign_windows.SignError) as exc:
-        fail(f"could not stage OpenStage Avatar. {exc}")
-    say(f"  OpenStage Avatar verified, bridge SHA-256 {pin}")
+        pin = avatar_payload.verify(source, index)
+    except (OSError, ValueError) as exc:
+        fail(f"could not check OpenStage Avatar. {exc}")
+    say(f"  OpenStage Avatar checked; this trial accepts only the catalog {pin}")
     return pin
 
 
@@ -600,11 +594,11 @@ def main():
     stage()
     if sign:
         sign_payload()
-    avatar_pin = include_avatar(*companion, PAYLOAD, sign) if companion else None
+    pin = avatar_pin(*companion) if companion else None
     if "--stage-only" in sys.argv:
         say(f"\nThe files are in {PAYLOAD}")
         return 0
-    build(trial, version, sign, avatar_pin)
+    build(trial, version, sign, pin)
     return 0
 
 

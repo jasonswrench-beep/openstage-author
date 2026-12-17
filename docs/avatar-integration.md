@@ -1,6 +1,6 @@
 # Editing a talking avatar
 
-The Windows editor can use OpenStage Avatar from its own installation folder.
+The Windows editor can use a separately installed copy of OpenStage Avatar.
 Author checks for a compatible companion at startup and again when opening an edit.
 The browser preview and builds without a matching companion hide the editing commands.
 Courses play in the ordinary player without Avatar.
@@ -76,38 +76,49 @@ Older takes remain on disk. Do not distribute the working directory as the learn
 Use **Project > Clear cached media** in Avatar to remove temporary media. Check the
 Author project and any exported clips separately when retiring a recording.
 
+## Install and update
+
+OpenStage Avatar is a separate program with its own installer. Author works without it, and the Avatar commands
+appear only when a copy that Author trusts is installed. Author looks for Avatar when it starts, so restart
+Author after installing, updating or removing Avatar. Either program can be updated without the other.
+Removing Avatar leaves projects, personal presenters and finished videos alone. The videos keep playing in
+Author and in published courses. Editing them again needs Avatar.
+
+## How Author decides to trust a copy
+
+Avatar's installer writes its folder to **InstallFolder** under **HKEY_CURRENT_USER\Software\OpenStage\Avatar**.
+That value only tells Author where to look. In that folder **AuthorBridge.dll** holds no code. It carries Avatar's
+launch catalog as a resource, and it is signed like every OpenStage program. Author starts Avatar only when
+
+* Windows accepts the signature on **AuthorBridge.dll**, with a timestamp
+* the signature has the OpenStage signer's name, issuing authority and identity number (`avatar_trust.rs`)
+* the catalog has protocol 1, and every file it names is present and has the hash it gives.
+
+The catalog is a JSON object with a numeric **protocol** and a **files** object mapping relative paths to lowercase
+SHA-256 hashes. It covers the desktop Python launcher, its DLLs and path configuration, the app entry point, all
+top-level Python modules and the runtime manifest. Change the protocol number when an Avatar release can no longer
+work with the Author versions already installed. Nothing is looked up online. The check covers the named launch
+files. Dependency review, signing and testing the complete installation remain separate release tasks.
+
 ## Build and test on Windows
 
-The standard installer builds Author alone by default. To stage the combined build from
-an approved frozen distribution, run this from the Author checkout with both paths supplied.
+A release of Author is built as before and carries none of Avatar.
 
 ```powershell
-python tools/build_installer.py --stage-only --avatar-from "D:\Frozen\Avatar" --avatar-index "D:\Frozen\Avatar-index.json"
+python tools/build_installer.py
 ```
 
-Keep both inputs outside installer staging. The external JSON index is an object keyed by
-forward-slash paths relative to the Avatar folder. Each value has an integer `bytes` count
-and a lowercase `sha256` digest. Include every file, including the completed launch catalog.
-The installer rejects missing, extra and changed files and derives the compiler setting from
-the copied catalog. Omit `--stage-only` to build the installer. For a signed release, finish
-signing the companion programs before creating the catalog and index. The combined build
-checks their signatures without changing them. Rebuild both inputs after changing a program.
-Use the ordinary Author-only build when distributing without the companion.
+An unsigned trial cannot ask for a signature. It is tied to one exact Avatar copy instead, and it looks only for
+the trial copy of Avatar (**Software\OpenStage\Avatar Trial**). Supply the frozen Avatar folder and its index.
 
-For an integrated Windows build, put the approved companion under **Avatar** beside
-**openstage-editor.exe**. The build process sets **OPENSTAGE_AVATAR_BRIDGE_SHA256** to
-the SHA-256 of the exact bytes of **Avatar/AuthorBridge.json** before compiling Author.
-The JSON object has a numeric **protocol** of 1 and a **files** object mapping relative
-paths to lowercase SHA-256 hashes. Include the desktop Python launcher and its DLLs and
-path configuration, the app entry point, all top-level Python modules and the runtime manifest.
-Generate it after the companion files reach their final form. Any change to those files
-requires a matching catalog and a new Author build.
+```powershell
+python tools/build_installer.py --trial --avatar-from "D:\Frozen\Avatar" --avatar-index "D:\Frozen\Avatar-index.json"
+```
 
-Without the build-time digest, release builds leave the commands disabled. The launcher
-uses only **Avatar/Runtime/Python/pythonw.exe** with isolated mode. It rejects redirected
-catalog paths, incompatible protocols and missing or changed launch files. This check
-covers the named launch files. Dependency review, signing and testing the complete
-installation remain separate release tasks.
+The index is an object keyed by forward-slash paths relative to the Avatar folder. Each value has an integer
+`bytes` count and a lowercase `sha256` digest, and it covers every file. The build refuses missing, extra and
+changed files, sets **OPENSTAGE_AVATAR_BRIDGE_SHA256** to the hash of **AuthorBridge.json** for the compiler, and
+refuses these options for a signed build.
 
 Use the usual Author development prerequisites. For the local preview only, point these build-time
 variables at a trusted installation before compiling. For example, from the repository root in PowerShell
