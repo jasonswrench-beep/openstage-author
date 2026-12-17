@@ -16,10 +16,11 @@ tools out of pocket.
 
 ## Status
 
-[OpenStage Author 1.1.0](https://github.com/jasonswrench-beep/openstage-author/releases/tag/v1.1.0) is the current release, for Windows
-and, new in 1.1.0, for Apple silicon Macs (macOS 13 or later): a signed installer for Windows and a signed, notarized disk image for the
-Mac, each with the editor, the player and what publishing needs. Download `OpenStage-Author-1.1.0-Setup.exe` or
-`OpenStage-Author-1.1.0-mac-apple-silicon.dmg` from that page and check it against the SHA-256 given there.
+[OpenStage Author 1.2.0](https://github.com/jasonswrench-beep/openstage-author/releases/tag/v1.2.0) is the current release, for Windows
+and for Apple silicon Macs (macOS 13 or later): a signed installer for Windows and a signed, notarized disk image for the Mac, each with
+the editor, the player and what publishing needs. Download `OpenStage-Author-1.2.0-Setup.exe` or
+`OpenStage-Author-1.2.0-mac-apple-silicon.dmg` from that page and check it against the SHA-256 given there. The
+[release notes](docs/release-notes/1.2.0.md) say what is new.
 
 Keep copies of what you make with it, and try a published course in your own LMS before students see it.
 
@@ -44,6 +45,12 @@ Anyone can write a converter.
 
 Plain text also means version history, diffs and rollback work through tools that
 already exist.
+
+## Talking avatars (optional, Windows)
+
+OpenStage Avatar is a separate program with its own installer. With it installed, the Insert menu can add a presenter who speaks your
+script, with captions and a transcript, and you can change the script later and make the video again. Author works the same without it,
+and learners never need it. See [Editing a talking avatar](docs/avatar-integration.md).
 
 ## Running costs
 
