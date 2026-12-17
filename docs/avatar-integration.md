@@ -9,7 +9,7 @@ Courses play in the ordinary player without Avatar.
 
 Open **Media setup** from Avatar's welcome screen or **Project** menu. If both programs
 are verified, close the dialog. If they are missing, choose **How to get FFmpeg** for
-the separate Gyan FFmpeg 8.1.1 full build for Windows. You can also get the extracted
+the separate Gyan FFmpeg 9.1 full build for Windows. You can also get the extracted
 folder from your IT team. Keep the folder in a permanent location on a local drive.
 
 Choose **Choose folder** and select either the extracted folder or its **bin** folder.
