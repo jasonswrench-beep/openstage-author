@@ -48,7 +48,7 @@ already exist.
 
 ## Talking avatars (optional, Windows)
 
-OpenStage Avatar is a separate program with its own installer. With it installed, the Insert menu can add a presenter who speaks your
+OpenStage Avatar is a separate program with its own installer. Download it from [OpenStage Avatar's releases page](https://github.com/jasonswrench-beep/openstage-avatar/releases/latest). With it installed, the Insert menu can add a presenter who speaks your
 script, with captions and a transcript, and you can change the script later and make the video again. Author works the same without it,
 and learners never need it. See [Editing a talking avatar](docs/avatar-integration.md).
 
