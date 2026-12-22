@@ -43,7 +43,7 @@ This is what is on the computer where narration works today, written down so it 
 installing it downloads a lot (PyTorch alone is hundreds of megabytes, and the voice model, a few hundred more, is fetched the first time a voice is used).
 
 * Python 3.12 (Kokoro 0.9.4 and misaki 0.9.4 do not install on 3.13 or later).
-* `kokoro` 0.9.4, with `misaki` 0.9.4, `torch` 2.15.0, `transformers` 5.23.0, `huggingface_hub`, `numpy`, `soundfile`, `loguru`. Use torch 2.6.0 or later:
+* `kokoro` 0.9.4, with `misaki` 0.9.4, `torch` 2.15.0, `transformers` 5.25.0, `huggingface_hub`, `numpy`, `soundfile`, `loguru`. Use torch 2.6.0 or later:
   older ones can be made to run code by a crafted model file. `tools/narration-requirements.txt` is the whole tried list, with hashes; installing it with
   `pip install --require-hashes --only-binary :all: --find-links tools -r tools/narration-requirements.txt` gives the same set the button installs.
 * For English, `spacy` and `num2words`; Kokoro's English speech also uses `phonemizer-fork` and `espeakng-loader`, which is where the GPL parts come in.
