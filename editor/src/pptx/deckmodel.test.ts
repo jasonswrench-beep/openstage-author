@@ -207,8 +207,9 @@ test("a deck imported with notes as narration passes the real validator", () => 
       mkdirSync(path.dirname(path.join(dir, a.path)), { recursive: true });
       writeFileSync(path.join(dir, a.path), a.bytes);
     }
-    const r = spawnSync("python", [path.join(repo, "tools", "validate.py"), dir, "--json", "--block", "errors"], { encoding: "utf-8" });
-    const found = JSON.parse(r.stdout || "[]") as { rule: string; severity: string }[];
+    const r = spawnSync(process.env["OPENSTAGE_PYTHON"] ?? "python", [path.join(repo, "tools", "validate.py"), dir, "--json", "--block", "errors"], { encoding: "utf-8" });
+    assert.notEqual(r.stdout, "", `the checker did not run: ${r.stderr}`);
+    const found = JSON.parse(r.stdout) as { rule: string; severity: string }[];
     assert.deepEqual(found.filter((f) => f.severity === "error" && !/contrast/.test(f.rule)), [], r.stdout.slice(0, 600));
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -272,8 +273,9 @@ test("an imported slide that plays by itself passes the real validator, and Mode
       mkdirSync(path.dirname(p), { recursive: true });
       writeFileSync(p, f.text);
     }
-    const r = spawnSync("python", [path.join(repo, "tools", "validate.py"), dir, "--json", "--block", "errors"], { encoding: "utf-8" });
-    const found = JSON.parse(r.stdout || "[]") as { rule: string; severity: string }[];
+    const r = spawnSync(process.env["OPENSTAGE_PYTHON"] ?? "python", [path.join(repo, "tools", "validate.py"), dir, "--json", "--block", "errors"], { encoding: "utf-8" });
+    assert.notEqual(r.stdout, "", `the checker did not run: ${r.stderr}`);
+    const found = JSON.parse(r.stdout) as { rule: string; severity: string }[];
     assert.deepEqual(found.filter((f) => f.rule === "timing-click-advance" || (f.severity === "error" && !/contrast/.test(f.rule))).map((f) => f.rule), [], r.stdout.slice(0, 600));
   } finally {
     rmSync(dir, { recursive: true, force: true });

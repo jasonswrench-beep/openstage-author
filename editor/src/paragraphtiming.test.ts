@@ -206,8 +206,9 @@ test("a text built paragraph by paragraph passes the real validator, and one wit
         mkdirSync(path.dirname(p), { recursive: true });
         writeFileSync(p, f.text);
       }
-      const r = spawnSync("python", [path.join(repo, "tools", "validate.py"), dir, "--json"], { encoding: "utf-8" });
-      return JSON.parse(r.stdout || "[]") as { rule: string; severity: string }[];
+      const r = spawnSync(process.env["OPENSTAGE_PYTHON"] ?? "python", [path.join(repo, "tools", "validate.py"), dir, "--json"], { encoding: "utf-8" });
+      assert.notEqual(r.stdout, "", `the checker did not run: ${r.stderr}`);
+      return JSON.parse(r.stdout) as { rule: string; severity: string }[];
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

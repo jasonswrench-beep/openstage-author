@@ -243,8 +243,9 @@ test("a course whose object goes away at an item passes the real validator", () 
       mkdirSync(path.dirname(p), { recursive: true });
       writeFileSync(p, f.text);
     }
-    const r = spawnSync("python", [path.join(repo, "tools", "validate.py"), dir, "--json"], { encoding: "utf-8" });
-    const found = JSON.parse(r.stdout || "[]") as { rule: string; severity: string }[];
+    const r = spawnSync(process.env["OPENSTAGE_PYTHON"] ?? "python", [path.join(repo, "tools", "validate.py"), dir, "--json"], { encoding: "utf-8" });
+    assert.notEqual(r.stdout, "", `the checker did not run: ${r.stderr}`);
+    const found = JSON.parse(r.stdout) as { rule: string; severity: string }[];
     assert.deepEqual(found.filter((f) => f.severity === "error" && !/contrast/.test(f.rule)).map((f) => f.rule), [], r.stdout.slice(0, 500));
   } finally {
     rmSync(dir, { recursive: true, force: true });

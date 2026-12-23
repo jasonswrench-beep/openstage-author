@@ -106,13 +106,14 @@ test("the real validator accepts what the editor writes, and a click on a slide 
       }
     };
     write(m.allFiles());
-    const run = () => spawnSync("python", [path.join(repo, "tools", "validate.py"), dir, "--json"], { encoding: "utf-8" });
+    const run = () => spawnSync(process.env["OPENSTAGE_PYTHON"] ?? "python", [path.join(repo, "tools", "validate.py"), dir, "--json"], { encoding: "utf-8" });
     const ok = run();
-    const found = JSON.parse(ok.stdout || "[]") as { rule: string; severity: string }[];
+    assert.notEqual(ok.stdout, "", `the checker did not run: ${ok.stderr}`);
+    const found = JSON.parse(ok.stdout) as { rule: string; severity: string }[];
     assert.deepEqual(found.filter((f) => f.severity === "error" && f.rule !== "contrast"), [], ok.stdout.slice(0, 600));
     m.setSlideDuration(8000);
     write(m.allFiles());
-    const warned = JSON.parse(run().stdout || "[]") as { rule: string; severity: string }[];
+    const warned = JSON.parse(run().stdout) as { rule: string; severity: string }[];
     assert.ok(warned.some((f) => f.rule === "timing-click-advance" && f.severity === "warning"), JSON.stringify(warned).slice(0, 600));
   } finally {
     rmSync(dir, { recursive: true, force: true });
