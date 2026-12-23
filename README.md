@@ -16,11 +16,11 @@ tools out of pocket.
 
 ## Status
 
-[OpenStage Author 1.2.0](https://github.com/jasonswrench-beep/openstage-author/releases/tag/v1.2.0) is the current release, for Windows
+[OpenStage Author 1.3.0](https://github.com/jasonswrench-beep/openstage-author/releases/tag/v1.3.0) is the current release, for Windows
 and for Apple silicon Macs (macOS 13 or later): a signed installer for Windows and a signed, notarized disk image for the Mac, each with
-the editor, the player and what publishing needs. Download `OpenStage-Author-1.2.0-Setup.exe` or
-`OpenStage-Author-1.2.0-mac-apple-silicon.dmg` from that page and check it against the SHA-256 given there. The
-[release notes](docs/release-notes/1.2.0.md) say what is new.
+the editor, the player and what publishing needs. Download `OpenStage-Author-1.3.0-Setup.exe` or
+`OpenStage-Author-1.3.0-mac-apple-silicon.dmg` from that page and check it against the SHA-256 given there. The
+[release notes](docs/release-notes/1.3.0.md) say what is new.
 
 Keep copies of what you make with it, and try a published course in your own LMS before students see it.
 
@@ -54,7 +54,7 @@ and learners never need it. See [Editing a talking avatar](docs/avatar-integrati
 
 ## Explainer videos (optional, Windows)
 
-OpenStage Explainer is a separate program that turns a script into an illustrated, narrated lesson. With it installed, the Insert menu can make a lesson for a
+OpenStage Explainer is a separate program with its own installer. Download it from [OpenStage Explainer's releases page](https://github.com/jasonswrench-beep/OpenStage-Explainer/releases/latest). It turns a script into an illustrated, narrated lesson. With it installed, the Insert menu can make a lesson for a
 slide and bring it back as a video with captions and a transcript. Change a sentence later and the questions and chapters tied to the video can move with their
 scenes. Author works the same without it, and learners never need it. See [Editing an explainer video](docs/explainer-integration.md).
 
