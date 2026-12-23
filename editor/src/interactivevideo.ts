@@ -169,7 +169,9 @@ export function buildQuestionMoment(video: VideoBox, q: QuestionMoment, alloc: A
   quiz.style = { ...quiz.style, fill: colorRef("surface"), color: colorRef("text") };
   const panel = panelOf(alloc, video.x + pad / 2, video.y + pad / 2, video.width - pad, quiz.geometry.y - video.y + quiz.geometry.height, video.z + 10);
   const objects = [panel, prompt, quiz];
-  objects.forEach((o, i) => { o.timing = follow(video, q.atMs, HOLD_MS, true); o.group = tag; if (o.accessibility.tabOrder !== 0) o.accessibility.tabOrder = tab + i; });
+  // The panel is decoration and takes no tab number, so the question starts at the first free one.
+  let next = tab;
+  for (const o of objects) { o.timing = follow(video, q.atMs, HOLD_MS, true); o.group = tag; if (o.accessibility.tabOrder !== 0) o.accessibility.tabOrder = next++; }
   // Each feedback ends with a Continue that plays the video again. A feedback is shown over the picture, so it has a panel of its own.
   for (const layer of [rightLayer, wrongLayer]) {
     const text = layer.objects[0]!;

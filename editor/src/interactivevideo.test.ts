@@ -105,6 +105,27 @@ test("a question holds the video where it comes in, has a Continue that plays it
   assert.equal(JSON.stringify(m.slide), before, "one undo takes it all back");
 });
 
+test("what a moment adds takes the next tab numbers with none skipped", () => {
+  const { m, video } = withVideo();
+  const slides = m.slides.map((s) => s.id);
+  const specs = [
+    question,
+    { kind: "hotspot" as const, atMs: 5_000, forMs: 4_000, label: "The map", text: "It is a map.", x: 10, y: 10, w: 20, h: 20 },
+    { kind: "choice" as const, atMs: 30_000, prompt: "Where next?", choices: [{ label: "On", slideId: slides[1]! }, { label: "Back", slideId: slides[2]! }] },
+    { ...question, atMs: 40_000 },
+    { kind: "chapter" as const, chapters: [{ title: "Start", atMs: 0 }, { title: "Check", atMs: 20_000 }], problems: [] },
+  ];
+  for (const spec of specs) {
+    const had = new Set(m.slide!.baseLayer.objects.map((o) => o.id));
+    const last = Math.max(...m.slide!.baseLayer.objects.map((o) => o.accessibility.tabOrder ?? 0));
+    const said = m.addVideoMoment(video.id, spec);
+    assert.ok(said.ok, said.message);
+    const added = m.slide!.baseLayer.objects.filter((o) => !had.has(o.id) && !o.accessibility.decorative).map((o) => o.accessibility.tabOrder);
+    assert.ok(added.length > 0, spec.kind);
+    assert.deepEqual(added, added.map((_, i) => last + 1 + i), spec.kind);
+  }
+});
+
 test("a question that cannot be built says why and changes nothing", () => {
   const { m, video } = withVideo();
   const before = JSON.stringify(m.slide);
