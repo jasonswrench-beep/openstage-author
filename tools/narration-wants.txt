@@ -8,7 +8,8 @@ kokoro==0.9.4
 misaki[en]==0.9.4
 # torch 2.6.0 and later fix the flaw that let a crafted model file run code (CVE-2025-32434); later ones fix more (CVE-2026-24747).
 torch==2.15.0
-transformers==5.23.0
+# transformers 5.25.0 fixes a flaw in its "serve" command (GHSA-p9cj-vqc4-6qf6), which OpenStage never runs. It needs kernels and tomlkit.
+transformers==5.25.0
 # The English model that misaki asks spaCy for, from its publisher's release page. Its publisher lists no checksum: this one is of the file fetched on
 # 2026-11-13, whose every file matched pip's record of the copy installed on 2026-10-22.
 en_core_web_sm @ https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl#sha256=1932429db727d4bff3deed6b34cfc05df17794f4a52eeb26cf8928f7c1a0fb85
@@ -49,6 +50,7 @@ Jinja2
 joblib
 jsonschema
 jsonschema-specifications
+kernels
 language-tags
 loguru
 markdown-it-py
@@ -92,6 +94,7 @@ sympy
 termcolor
 thinc
 tokenizers
+tomlkit
 tqdm
 typer
 typing-inspection
