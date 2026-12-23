@@ -91,7 +91,7 @@ That value only tells Author where to look. In that folder **AuthorBridge.dll** 
 launch catalog as a resource, and it is signed like every OpenStage program. Author starts Avatar only when
 
 * Windows accepts the signature on **AuthorBridge.dll**, with a timestamp
-* the signature has the OpenStage signer's name, issuing authority and identity number (`avatar_trust.rs`)
+* the signature has the OpenStage signer's name, issuing authority and identity number (`companion/trust.rs`)
 * the catalog has protocol 1, and every file it names is present and has the hash it gives.
 
 The catalog is a JSON object with a numeric **protocol** and a **files** object mapping relative paths to lowercase

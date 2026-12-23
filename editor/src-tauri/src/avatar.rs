@@ -286,19 +286,9 @@ fn receive_group(
     Ok(clips)
 }
 
-fn current(project: &Path) -> Result<(), String> {
-    if super::open_project_dir().as_deref() != Some(project)
-        || !project.join("project.json").is_file()
-    {
-        return Err("The active project changed. Reopen the intended slide.".into());
-    }
-    Ok(())
-}
-
 #[path = "avatar_install.rs"]
 mod installed;
-#[path = "session66.rs"]
-pub(crate) mod sessions;
+use crate::companion::{current, sessions, AVATAR};
 use installed::installation;
 
 #[tauri::command]
@@ -320,7 +310,7 @@ fn run(
         .map_err(|e| e.to_string())?
         .as_nanos();
     let stem = format!("avatar-{}-{stamp}", std::process::id());
-    let (session, owner) = sessions::create(&std::env::temp_dir(), &stem)
+    let (session, owner) = sessions::create(&std::env::temp_dir(), &AVATAR, &stem)
         .map_err(|e| format!("Cannot prepare the private Avatar session. {e}"))?;
     let result = (|| {
         let (targets, scripts) = match slides {
@@ -439,7 +429,7 @@ fn run(
         }
         Ok(receive(project, &session, &stem)?.map(Reply::Single))
     })();
-    sessions::finish(&session, owner);
+    sessions::finish(&session, &AVATAR, owner);
     result
 }
 

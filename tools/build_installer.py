@@ -508,7 +508,7 @@ def check_installer(setup):
     return problems
 
 
-def build(trial, version=None, sign=False, pin=None):
+def build(trial, version=None, sign=False, pin=None, explainer=None):
     say("Building the installer (the first time, Tauri downloads its installer maker)...")
     base = installer_config(trial, version, sign)
     if sign:
@@ -520,7 +520,7 @@ def build(trial, version=None, sign=False, pin=None):
     if done.returncode != 0:
         fail("the editor's web side did not build.")
     npx = "npx.cmd" if os.name == "nt" else "npx"
-    env = avatar_payload.editor_env(rust_environment(TAURI, OPENSTAGE_RELEASE=RELEASE), pin)
+    env = avatar_payload.editor_env(rust_environment(TAURI, OPENSTAGE_RELEASE=RELEASE), pin, explainer)
     done = subprocess.run([npx, "tauri", "build", "--bundles", "nsis", "--config", str(config)], cwd=EDITOR, env=env)
     if done.returncode != 0:
         fail("Tauri could not build the installer. Scroll up to see why.")
@@ -571,6 +571,23 @@ def avatar_pin(source, index):
     return pin
 
 
+def explainer_pin(args):
+    """The hash of the Explainer program a trial build is tied to, from --explainer-exe FILE."""
+    option = "--explainer-exe"
+    if option not in args:
+        return None
+    if "--trial" not in args or "--sign" in args:
+        fail("--explainer-exe is for an unsigned --trial build. A release accepts the signed OpenStage Explainer and carries none of it.")
+    if args.count(option) != 1 or args.index(option) + 1 >= len(args) or args[args.index(option) + 1].startswith("--"):
+        fail("provide --explainer-exe FILE exactly once.")
+    try:
+        pin = avatar_payload.explainer_digest(args[args.index(option) + 1])
+    except (OSError, ValueError) as exc:
+        fail(f"could not check OpenStage Explainer. {exc}")
+    say(f"  OpenStage Explainer checked; this trial accepts only the program {pin}")
+    return pin
+
+
 def main():
     if "--check-signatures" in sys.argv:
         at = sys.argv.index("--check-signatures")
@@ -582,6 +599,7 @@ def main():
         say("Every file that should be signed is signed and timestamped." if not problems else f"{len(problems)} problems.")
         return 1 if problems else 0
     companion = avatar_inputs(sys.argv[1:])
+    explainer = explainer_pin(sys.argv[1:])
     check_tools_named()
     trial = "--trial" in sys.argv
     version = sys.argv[sys.argv.index("--version") + 1] if "--version" in sys.argv else None
@@ -598,7 +616,7 @@ def main():
     if "--stage-only" in sys.argv:
         say(f"\nThe files are in {PAYLOAD}")
         return 0
-    build(trial, version, sign, pin)
+    build(trial, version, sign, pin, explainer)
     return 0
 
 

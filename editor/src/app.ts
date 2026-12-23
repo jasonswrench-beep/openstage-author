@@ -31,6 +31,8 @@ import { askText } from "./textprompt.ts";
 import { openPublishStyle } from "./publishstyledialog.ts";
 import { askAccessibilityBlockers } from "./a11yblockers.ts";
 import { openInteractiveVideo } from "./interactivevideodialog.ts";
+import { askAboutMissingLesson, askAboutMoves } from "./explainerdialogs.ts";
+import { timeInWords } from "./interactivevideo.ts";
 import { invoke } from "@tauri-apps/api/core";
 import { openPresenter } from "./presenterdialog.ts";
 import type { PresenterAddon } from "./backend.ts";
@@ -51,7 +53,7 @@ import { ALIGNMENTS } from "./align.ts";
 import { readPassage } from "../../player/src/passage.ts";
 import { extraWordsOf, LIMITS, QUIZ_KINDS, quizKind, type QuestionEdit } from "./questionedit.ts";
 import { placeAvatars } from "./avatar-place-dialog.ts";
-import { clockText, FORMAT_VERSION, Model, narratedName, type Change, type AvatarClip, type AvatarBatch, type AvatarRevisions } from "./model.ts";
+import { clockText, FORMAT_VERSION, Model, narratedName, type Change, type AvatarClip, type AvatarBatch, type AvatarRevisions, type ExplainerClip } from "./model.ts";
 import { askNewProject } from "./newproject.ts";
 import { openNarration } from "./narrationdialog.ts";
 import { openTiming } from "./timingdialog.ts";
@@ -214,7 +216,10 @@ export class App {
   private readonly undoBtn: HTMLButtonElement;
   private readonly redoBtn: HTMLButtonElement;
   private readonly avatarAvailable: boolean;
-  private avatarPending = false;
+  private readonly explainerAvailable: boolean;
+  /** The separate program an edit is open in. Only one runs at a time. */
+  private companion: "Avatar" | "Explainer" | null = null;
+  private get companionPending(): boolean { return this.companion !== null; }
   private readonly avatarBtn: HTMLButtonElement;
   private readonly previewBtn: HTMLButtonElement;
   private readonly publishBtn: HTMLButtonElement;
@@ -271,8 +276,9 @@ export class App {
   /** The Presenter add-on, when it is installed and may be used (docs/presenter.md). Insert > Presenter is there only then. */
   private readonly presenterAddon: PresenterAddon | null;
 
-  constructor(root: HTMLElement, options: { presenter?: PresenterAddon | null; avatar?: boolean } = {}) {
+  constructor(root: HTMLElement, options: { presenter?: PresenterAddon | null; avatar?: boolean; explainer?: boolean } = {}) {
     this.avatarAvailable = options.avatar === true;
+    this.explainerAvailable = options.explainer === true;
     this.presenterAddon = options.presenter ?? null;
     this.root = root;
     this.announcer = h("div", { class: "sr-only", role: "status", "aria-live": "polite" });
@@ -339,7 +345,7 @@ export class App {
 
     // Objects
     this.objectList = h("ul", { class: "item-list", role: "list" });
-    this.objectAddBtn = menuButton(document, { id: "objects-add", text: "Add", name: "Add an object", icon: "plus", title: "Add an object to the layer being edited", entries: () => [this.c.insertGallery, ...(this.avatarAvailable ? [this.c.addAvatar] : []), "-", ...this.c.addObjects] }).button;
+    this.objectAddBtn = menuButton(document, { id: "objects-add", text: "Add", name: "Add an object", icon: "plus", title: "Add an object to the layer being edited", entries: () => [this.c.insertGallery, ...(this.avatarAvailable ? [this.c.addAvatar] : []), ...(this.explainerAvailable ? [this.c.addExplainer] : []), "-", ...this.c.addObjects] }).button;
     this.objectMoreBtn = menuButton(document, { id: "objects-more", name: "More for the selected objects", icon: "ellipsis", entries: () => this.objectMenuEntries() }).button;
     const objects = h("section", { class: "panel objects", "aria-labelledby": "objects-h" },
       h("div", { class: "panel-head" }, h("h2", { id: "objects-h", text: "Objects" }), h("div", { class: "panel-actions" }, this.objectAddBtn, this.objectMoreBtn)),
@@ -387,7 +393,7 @@ export class App {
     // Remembered so that a redraw that loses focus can put it where Tab was taking it (see keepFocus).
     document.addEventListener("keydown", (e) => { if (e.key === "Tab") this.lastTab = { at: Date.now(), back: e.shiftKey }; }, true);
     document.addEventListener("focusin", (e) => { const k = (e.target as HTMLElement).dataset?.["key"]; if (k) this.lastKey = k; }, true);
-    backend.guardClose(() => this.model?.dirty ?? false, () => this.avatarPending);
+    backend.guardClose(() => this.model?.dirty ?? false, () => this.companion);
     this.updateChrome();
   }
 
@@ -492,11 +498,13 @@ export class App {
       addObjects: ADD_MENU.map((k): MenuCommand => ({ label: k.label, icon: insertIcons[k.value], title: "Add this to the layer being edited", run: () => void this.addObject(k.value), enabled: open })),
       recordScreen: cmd({ label: "Record the screen (OpenScreen)...", icon: "video", title: "Record the screen, and check that this computer is ready to record", run: () => void this.openRecorderDialog() }),
       game: cmd({ label: "Game...", icon: "gamepad-2", title: "Add a ready-made game after this slide: a quiz board, a prize ladder, an escape room or an order challenge", run: () => void this.addSlide("games"), enabled: open }),
-      addAvatar: cmd({ label: "Add talking avatar...", title: "Choose a talking head, voice and script in OpenStage Avatar", icon: "user-round", run: () => void this.editAvatar(false), enabled: () => this.avatarAvailable && !this.avatarPending && Boolean(this.model?.layer) }),
-      placeAvatar: cmd({ label: "Place avatar...", title: "Position the selected avatar on this slide", icon: "user-round", run: () => void this.positionAvatar(), enabled: () => free() && !this.avatarPending && Boolean(this.model?.canPlaceAvatar) }),
-      placeAvatars: cmd({ label: "Place avatars across slides...", title: "Review placement of unlocked, ungrouped, upright avatars", icon: "user-round", run: () => void this.positionAvatar("all"), enabled: () => free() && !this.avatarPending && Boolean(this.model?.hasAvatarPositions) }),
-      editScripts: cmd({ label: "Edit avatar scripts...", title: "Revise narration across slides and render only changed videos", icon: "user-round", run: () => void this.editAvatar(false, true), enabled: () => this.avatarAvailable && !this.avatarPending && Boolean(this.model?.layer) }),
-      editAvatar: cmd({ label: "Edit avatar video...", title: "Reopen the selected avatar and update its video, captions and transcript", icon: "user-round", run: () => void this.editAvatar(true), enabled: () => this.avatarAvailable && !this.avatarPending && Boolean(this.model?.selectedAvatar) }),
+      addAvatar: cmd({ label: "Add talking avatar...", title: "Choose a talking head, voice and script in OpenStage Avatar", icon: "user-round", run: () => void this.editAvatar(false), enabled: () => this.avatarAvailable && !this.companionPending && Boolean(this.model?.layer) }),
+      placeAvatar: cmd({ label: "Place avatar...", title: "Position the selected avatar on this slide", icon: "user-round", run: () => void this.positionAvatar(), enabled: () => free() && !this.companionPending && Boolean(this.model?.canPlaceAvatar) }),
+      placeAvatars: cmd({ label: "Place avatars across slides...", title: "Review placement of unlocked, ungrouped, upright avatars", icon: "user-round", run: () => void this.positionAvatar("all"), enabled: () => free() && !this.companionPending && Boolean(this.model?.hasAvatarPositions) }),
+      editScripts: cmd({ label: "Edit avatar scripts...", title: "Revise narration across slides and render only changed videos", icon: "user-round", run: () => void this.editAvatar(false, true), enabled: () => this.avatarAvailable && !this.companionPending && Boolean(this.model?.layer) }),
+      editAvatar: cmd({ label: "Edit avatar video...", title: "Reopen the selected avatar and update its video, captions and transcript", icon: "user-round", run: () => void this.editAvatar(true), enabled: () => this.avatarAvailable && !this.companionPending && Boolean(this.model?.selectedAvatar) }),
+      addExplainer: cmd({ label: "Add explainer video...", title: "Turn a script into a narrated lesson in OpenStage Explainer and put it on this slide", icon: "clapperboard", run: () => void this.editExplainer(false), enabled: () => this.explainerAvailable && !this.companionPending && Boolean(this.model?.layer) }),
+      editExplainer: cmd({ label: "Edit explainer video...", title: "Reopen the selected lesson in OpenStage Explainer and update its video, captions and transcript", icon: "clapperboard", run: () => void this.editExplainer(true), enabled: () => this.explainerAvailable && !this.companionPending && Boolean(this.model?.selectedExplainer) }),
       presenter: cmd({ label: "Presenter...", icon: "user-round", title: "A presenter speaks the narration of a text on this slide, made into a video. With a presenter clip chosen, make it again when its words have changed", run: () => void this.editPresenter(), enabled: () => Boolean(this.model?.slide) }),
       interactiveVideo: cmd({ label: "Interactive video...", icon: "clapperboard", title: "Choose a video on the slide first. Add questions, hotspots, chapters and choices at moments in it", run: () => void this.editInteractiveVideo(), enabled: () => this.model?.object?.type === "video" }),
       quizFromFile: cmd({ label: "Quiz from a spreadsheet...", icon: "sheet", title: "Make a slide for each question in a spreadsheet saved as a CSV file, after this slide. Tick the test bank box there to show each learner only some of them", run: () => void this.addQuestionsFromFile("quiz"), enabled: open }),
@@ -549,7 +557,7 @@ export class App {
         c.preview, c.publish, c.publishStyle, c.a11yBlockers,
       ] },
       { id: "edit", label: "Edit", items: [c.undo, c.redo, "-", c.editText, "-", ...this.objectEntries()] },
-      { id: "insert", label: "Insert", items: [c.insertGallery, ...(this.avatarAvailable ? [c.addAvatar, c.editAvatar, c.editScripts] : []), c.placeAvatar, c.placeAvatars, "-", ...c.addObjects, "-", c.recordScreen, c.game, c.quizFromFile, c.interactiveVideo, ...(this.presenterAddon ? [c.presenter] : [])] },
+      { id: "insert", label: "Insert", items: [c.insertGallery, ...(this.avatarAvailable ? [c.addAvatar, c.editAvatar, c.editScripts] : []), c.placeAvatar, c.placeAvatars, ...(this.explainerAvailable ? [c.addExplainer, c.editExplainer] : []), "-", ...c.addObjects, "-", c.recordScreen, c.game, c.quizFromFile, c.interactiveVideo, ...(this.presenterAddon ? [c.presenter] : [])] },
       { id: "slide", label: "Slide", items: [
         c.newSlide, c.duplicateSlide, c.changeLayout, c.slideUp, c.slideDown, c.deleteSlide, "-",
         c.goToSlide, c.newSection, c.moveToSection, c.renameSection, c.sortSection, c.sectionUp, c.sectionDown, c.removeSection, "-",
@@ -571,7 +579,7 @@ export class App {
   }
 
   private objectMenuEntries(): MenuEntry[] {
-    return [this.c.editText, ...(this.avatarAvailable && this.model?.selectedAvatar ? [this.c.editAvatar] : []), ...(this.model?.selectedAvatar ? [this.c.placeAvatar] : []), "-", ...this.objectEntries()];
+    return [this.c.editText, ...(this.avatarAvailable && this.model?.selectedAvatar ? [this.c.editAvatar] : []), ...(this.model?.selectedAvatar ? [this.c.placeAvatar] : []), ...(this.explainerAvailable && this.model?.selectedExplainer ? [this.c.editExplainer] : []), "-", ...this.objectEntries()];
   }
 
   /** A right-click on the canvas where there is nothing: paste, select all, or add something. */
@@ -2604,7 +2612,10 @@ ${errorText(err)}`);
     return [h("fieldset", {}, h("legend", { text: o.type === "video" ? "Video" : "Audio" }),
       ...(m.canPlaceAvatar && o.id === m.object?.id ?
         [this.small("Place avatar...", "Check size and position on the slide", () => void this.positionAvatar())] : []),
-      ...(this.avatarAvailable && !this.avatarPending && m.selectedAvatar && o.id === m.object?.id ? [this.small("Edit avatar video...", "Revise the script, presenter or voice in Avatar", () => void this.editAvatar(true))] : []),
+      ...(this.avatarAvailable && !this.companionPending && m.selectedAvatar && o.id === m.object?.id ? [this.small("Edit avatar video...", "Revise the script, presenter or voice in Avatar", () => void this.editAvatar(true))] : []),
+      ...(m.selectedExplainer && o.id === m.object?.id ? [this.explainerAvailable
+        ? this.small("Edit explainer video...", "Change the script, voices or scenes in OpenStage Explainer", () => void this.editExplainer(true))
+        : h("p", { class: "note", text: "Made in OpenStage Explainer. Learners do not need it. To edit this video, install OpenStage Explainer and restart Author." })] : []),
       h("p", { class: "note", text: "File: " + String(o.content["src"] ?? "") }),
       h("p", { class: "note", id: "caption-state", text: captions ? `Captions: ${captions}` : "Captions: none" }),
       h("div", { class: "btn-row" }, write, choose, remove),
@@ -2972,7 +2983,7 @@ ${errorText(err)}`);
     this.setEnabled(this.undoBtn, !!m?.canUndo);
     this.setEnabled(this.redoBtn, !!m?.canRedo);
     if (this.avatarAvailable) {
-      this.setEnabled(this.avatarBtn, !this.avatarPending && !!m?.layer && !this.working);
+      this.setEnabled(this.avatarBtn, !this.companionPending && !!m?.layer && !this.working);
       const avatarAction = m?.selectedAvatar ? "Edit avatar video" : "Add talking avatar";
       this.avatarBtn.lastElementChild!.textContent = avatarAction;
       this.avatarBtn.setAttribute("aria-label", avatarAction);
@@ -3737,7 +3748,7 @@ ${errorText(err)}`);
   private async positionAvatar(scope: "selected" | "all" | ReadonlySet<OSObject> = "selected"): Promise<void> {
     const m = this.model;
     const added = typeof scope !== "string";
-    if (!m || this.working || (this.avatarPending && !added)) return;
+    if (!m || this.working || (this.companionPending && !added)) return;
     const rows = m.avatarPositions(scope);
     if (!rows.length) {
       this.announce("Choose an unlocked, ungrouped avatar with no rotation to adjust its placement.");
@@ -3759,9 +3770,80 @@ ${errorText(err)}`);
     }
   }
 
+  /** The editable lesson behind a video, found, made afresh or neither. */
+  private async explainerSource(dir: string, src: string): Promise<"kept" | "afresh" | null> {
+    if (await invoke<boolean>("explainer_source", { dir, src })) return "kept";
+    const choice = await askAboutMissingLesson();
+    if (choice !== "find") return choice;
+    const file = await backend.pickLesson();
+    if (!file) return null;
+    await invoke<void>("locate_explainer_source", { dir, src, file });
+    return "kept";
+  }
+
+  /** Make a lesson in OpenStage Explainer, or reopen the chosen one, and put what comes back on the slide. */
+  private async editExplainer(replace: boolean): Promise<void> {
+    const m = this.model;
+    if (!this.explainerAvailable || !m?.layer || this.working || this.companionPending) return;
+    const layer = m.layer;
+    const selected = m.object;
+    const previous = replace ? m.selectedExplainer : null;
+    if (replace && (!previous || !selected)) return;
+    const original = replace ? JSON.stringify(selected) : null;
+    const wait = document.createElement("dialog");
+    wait.className = "dialog";
+    wait.setAttribute("aria-label", "OpenStage Explainer");
+    wait.append(h("h2", { text: "OpenStage Explainer" }),
+      h("p", { text: "Choose Save to Author in the Explainer window to return the video, captions and transcript." }),
+      h("p", { text: "Close Explainer without saving to cancel. You can dismiss this message with Escape. Keep the same slide and layer selected, and leave the video unchanged until it returns." }),
+      this.small("Dismiss", "Continue in Author while Explainer is open", () => wait.close()));
+    this.companion = "Explainer";
+    this.updateChrome();
+    try {
+      const source = previous ? await this.explainerSource(m.dir, previous) : "kept";
+      if (!source) { this.announce("Your slide is unchanged."); return; }
+      document.body.append(wait);
+      wait.showModal();
+      const { width, height } = m.project.stage;
+      const clip = await invoke<ExplainerClip | null>("edit_explainer", {
+        dir: m.dir, previous, afresh: source === "afresh", stage: { width, height },
+        seed: replace ? (source === "afresh" ? parseBody(String(selected?.content["transcript"] ?? "")) : null) : m.avatarSeed,
+        description: replace ? selected?.accessibility.altText ?? "" : null,
+      });
+      wait.close();
+      if (!clip) { this.announce("Explainer closed. Your slide is unchanged."); return; }
+      const same = () => this.model === m && !this.working && m.layer === layer && (!replace || (selected === m.object && JSON.stringify(selected) === original));
+      const moves = replace && same() ? m.explainerMoves(clip) : [];
+      const move = moves.length > 0 && await askAboutMoves(moves, clip.before, clip.timing);
+      if (!same() || !m.applyExplainer(clip, previous, move ? moves : [])) {
+        const message = "Author is busy or the selection changed. No slide was updated. The returned video is in " + m.dir + "/" + clip.src;
+        this.announce(message);
+        window.alert(message);
+        return;
+      }
+      const length = clip.before && clip.before.durationMs !== clip.timing.durationMs
+        ? ` It was ${timeInWords(clip.before.durationMs)} and is now ${timeInWords(clip.timing.durationMs)}.` : "";
+      this.announce((replace ? "Explainer video, captions and transcript updated." : "Explainer video added with captions and transcript.") + length +
+        (move ? " The times tied to it moved with their scenes." : "") +
+        (m.object?.accessibility.altText?.trim() ? "" : " It has no alt text yet. Write it in Properties.") +
+        " Save the project to keep the change.");
+    } catch (err) {
+      wait.close();
+      const message = "Could not return the explainer video. " + errorText(err);
+      this.announce(message);
+      window.alert(message);
+    } finally {
+      wait.remove();
+      this.companion = null;
+      if (this.model === m && m.selectedExplainer) this.renderProps();
+      this.updateChrome();
+      this.afterDialog("insert");
+    }
+  }
+
   private async editAvatar(replace: boolean, revise = false): Promise<void> {
     const m = this.model;
-    if (!this.avatarAvailable || !m?.layer || this.working || this.avatarPending) return;
+    if (!this.avatarAvailable || !m?.layer || this.working || this.companionPending) return;
     const layer = m.layer;
     const selected = m.object;
     const original = replace ? JSON.stringify(selected) : null;
@@ -3786,7 +3868,7 @@ ${errorText(err)}`);
       h("p", { text: "Close Avatar without saving to cancel. You can dismiss this message with Escape. Keep the same slide and layer selected, and leave the video unchanged until it returns." }),
       this.small("Dismiss", "Continue in Author while Avatar is open", () => wait.close()));
     document.body.append(wait);
-    this.avatarPending = true;
+    this.companion = "Avatar";
     try {
       wait.showModal();
       this.updateChrome();
@@ -3843,7 +3925,7 @@ ${errorText(err)}`);
       window.alert(message);
     } finally {
       wait.remove();
-      this.avatarPending = false;
+      this.companion = null;
       if (this.model === m && m.selectedAvatar) this.renderProps();
       this.updateChrome();
       this.afterDialog("insert");

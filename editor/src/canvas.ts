@@ -327,8 +327,8 @@ export class Canvas {
       try {
         let url = this.assetUrls.get(raw);
         if (!url) {
-          // Stream avatar cutouts as video instead of embedding a large binary data URL.
-          url = /^assets\/video\/avatar-\d+-\d+\.webm$/.test(raw)
+          // Stream avatar cutouts and explainer videos instead of embedding a large binary data URL.
+          url = /^assets\/video\/(?:avatar-\d+-\d+\.webm|explainer-\d+-\d+\.mp4)$/.test(raw)
             ? await this.backend.mediaUrl(dir, raw).catch(() => this.backend.assetUrl(dir, raw))
             : await this.backend.assetUrl(dir, raw);
           this.assetUrls.set(raw, url);

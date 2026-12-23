@@ -420,6 +420,12 @@ A separate working copy, `avatar-sources/avatar-<process>-<timestamp>.osavatar`,
 reopen the script and settings. Keep that folder with the original project. It can include a personal portrait.
 The player needs only the video and text tracks. See [Editing a talking avatar](avatar-integration.md).
 
+An explainer video is an ordinary `video` too. Its `content.src` is `assets/video/explainer-<process>-<timestamp>.mp4` and its `content.captions` is
+`assets/captions/explainer-<process>-<timestamp>.vtt`. Both numbers are decimal. No new object fields are required. The project keeps the editable lesson as
+`explainer-sources/explainer-<process>-<timestamp>.osexplain`, and beside it a `.json` file of the same name with the length of the video and when each
+scene starts (`{"durationMs": 30000, "scenes": [{"id": "...", "start": 0, "title": "..."}]}`), which the editor uses to say where a question belongs in a later take. Both are
+working files: the player does not need them and no published package carries them. See [Editing an explainer video](explainer-integration.md).
+
 A captions file may carry a WebVTT `NOTE` block that says nobody has checked it yet: "Times estimated from a script and not yet checked.", "Words and times made by speech recognition and not yet checked.", or "Times set by listening to the
 voice with speech recognition and not yet checked." Players ignore `NOTE` blocks, so the captions play as usual; the editor reads the note back so the warning is still there when the captions are opened again, and removes it when the
 author says they have checked. It is not part of the project schema and the validator does not look at it.

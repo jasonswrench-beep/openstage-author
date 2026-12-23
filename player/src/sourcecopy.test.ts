@@ -27,7 +27,7 @@ test("offline caption copies are bounded and limited to published Avatar tracks"
 
 test("hidden, reserved, recording and operating-system paths are never published", () => {
   for (const rel of [
-    "avatar-sources/avatar-1-2.osavatar", "assets/video/private.OSAVATAR", "assets/Avatar-Sources/source.json",
+    "avatar-sources/avatar-1-2.osavatar", "explainer-sources/explainer-1-2.osexplain", "explainer-sources/explainer-1-2.json", "assets/lesson.OSEXPLAIN", "assets/video/private.OSAVATAR", "assets/Avatar-Sources/source.json",
     "", ".git/config", "assets/.git/HEAD", ".openstage-backup/project.json", ".cache/narration/a.wav", "assets/images/.gitkeep",
     "captures/take-1/events.jsonl", "assets/captures/take-1/frame.png", "assets/Capture/x.png", "assets/events.jsonl", "recording/EVENTS.JSONL",
     "desktop.ini", "assets/images/Thumbs.db", "assets/ehthumbs.db", "assets/.DS_Store", "assets//x.png", "assets/./x.png", "assets/../x.png",
@@ -68,6 +68,26 @@ test("publishing skips obsolete Avatar takes but keeps referenced files and unre
     assert.ok(includeCourseAsset(dir, movie, used));
     assert.ok(includeCourseAsset(dir, track, used));
     assert.equal(includeCourseAsset(dir, source, new Set([source])), false);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("explainer takes follow the same rules as avatar takes, and their captions are kept for pages opened from a folder", () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "explainer-publish-"));
+  try {
+    const put = (rel: string, text: string) => { mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true }); writeFileSync(path.join(dir, rel), text); };
+    const files = (n: number) => [`assets/video/explainer-1-${n}.mp4`, `assets/captions/explainer-1-${n}.vtt`] as const;
+    for (const n of [2, 3]) {
+      put(files(n)[0], "clip");
+      put(files(n)[1], "WEBVTT\n");
+      put(`explainer-sources/explainer-1-${n}.osexplain`, "private");
+    }
+    const used = new Set<string>(files(3));
+    assert.deepEqual([...files(2), ...files(3)].map((f) => includeCourseAsset(dir, f, used)), [false, false, true, true]);
+    assert.deepEqual(avatarCaptions(dir, used), { [files(3)[1]]: "WEBVTT\n" });
+    put("assets/video/explainer-intro.mp4", "the author's own file");
+    assert.ok(includeCourseAsset(dir, "assets/video/explainer-intro.mp4", used));
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

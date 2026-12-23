@@ -3,7 +3,7 @@
 //!
 //! Avatar has its own installer and its own releases. Its installer writes its folder to the registry, which only says where to look.
 //! Trust comes from AuthorBridge.dll in that folder: a file with no code that carries Avatar's launch catalog as a resource and is signed
-//! like every OpenStage program (avatar_trust.rs). Each launch file then has to match the hash the signed catalog gives.
+//! like every OpenStage program (companion/trust.rs). Each launch file then has to match the hash the signed catalog gives.
 //!
 //! A trial build made with OPENSTAGE_AVATAR_BRIDGE_SHA256 looks only for the trial copy of Avatar, which is not signed, and accepts only the
 //! catalog with that exact hash. No project, page or runtime environment variable selects the companion.
@@ -15,8 +15,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-#[path = "avatar_trust.rs"]
-mod trust;
+use crate::companion::{trust, AVATAR};
 
 const UNAVAILABLE: &str = "OpenStage Avatar is not installed, or its files have changed. Install OpenStage Avatar again and restart Author.";
 const ENTRY: &str = "OpenStage_Avatar.pyw";
@@ -89,7 +88,7 @@ fn pinned(root: &Path, pin: &str) -> Option<(PathBuf, PathBuf)> {
 /// A release: the catalog inside the signed file.
 fn signed(root: &Path) -> Option<(PathBuf, PathBuf)> {
     local_root(root)?;
-    let bytes = trust::signed_catalog(&local_file(root, SIGNED_CATALOG)?, MAX_CATALOG).ok()?;
+    let bytes = trust::signed_resource(&local_file(root, SIGNED_CATALOG)?, MAX_CATALOG).ok()?;
     launchable(root, &bytes)
 }
 
@@ -141,8 +140,8 @@ pub(super) fn installation() -> Result<(PathBuf, PathBuf), String> {
         return Err(UNAVAILABLE.into());
     }
     let found = match option_env!("OPENSTAGE_AVATAR_BRIDGE_SHA256") {
-        Some(pin) => trust::install_folder(true).and_then(|root| pinned(&root, pin)),
-        None => trust::install_folder(false).and_then(|root| signed(&root)),
+        Some(pin) => trust::install_folder(AVATAR.trial_key).and_then(|root| pinned(&root, pin)),
+        None => trust::install_folder(AVATAR.key).and_then(|root| signed(&root)),
     };
     found.ok_or_else(|| UNAVAILABLE.to_owned())
 }

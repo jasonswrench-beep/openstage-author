@@ -29,6 +29,7 @@ import { applyPlan, planResync, type ResyncPlan } from "./pptx/resync.ts";
 import { cloneObjects, copyName } from "./clone.ts";
 import type { ImportedQuestion } from "./questionimport.ts";
 import { fillQuiz } from "./questionfill.ts";
+import { needsReview, proposeMoves, videoTimes, type Move, type SceneTimes } from "./explainermoments.ts";
 import { buildChapters, buildChoiceMoment, buildHotspotMoment, buildQuestionMoment, choiceProblem, hotspotProblem, layersOpenedBy, MOMENT_WORDS, momentsOf, nextTag, questionProblem, timeInWords, videoBox, type Built, type Moment, type VideoMomentSpec } from "./interactivevideo.ts";
 import { applyEdit, quizKind, type QuestionEdit } from "./questionedit.ts";
 import { alignBoxes, ALIGNMENTS, bounds, distributeBoxes, type Alignment, type Box } from "./align.ts";
@@ -200,6 +201,12 @@ export type AvatarPosition = {
 export type AvatarClip = { src: string; captions: string; transcript: string; description?: string | null };
 export type AvatarRevisions = { changed: number[]; updates: AvatarClip[] };
 export type AvatarBatch = { clips: AvatarClip[]; size: "Corner" | "Half height" | "Medium" | "Full height"; side: "Left" | "Center" | "Right" };
+/** A finished lesson from OpenStage Explainer. `before` is the scene times of the take it replaces, when they were kept. */
+export type ExplainerClip = {
+  src: string; captions: string; transcript: string; description: string; title: string;
+  width: number; height: number; timing: SceneTimes; before: SceneTimes | null;
+};
+const explainerVideo = /^assets\/video\/explainer-\d+-\d+\.mp4$/;
 const avatarVideo = /^assets\/video\/avatar-\d+-\d+\.(?:mp4|webm)$/;
 
 function placeableAvatar(obj: OSObject): boolean {
@@ -2199,6 +2206,53 @@ export class Model {
       this.sel = { ...this.sel, objectId: obj.id };
     }
     this.emit({ kind: previous === null ? "structure" : "content", objectId: obj.id });
+    return obj;
+  }
+
+  /** The explainer video chosen on the slide, when it can be edited. */
+  get selectedExplainer(): string | null {
+    const o = this.object;
+    if (!o || o.type !== "video" || o.locked) return null;
+    const src = String(o.content["src"] ?? "");
+    return explainerVideo.test(src) ? src : null;
+  }
+
+  /** What a new take would do to the things tied to the chosen video. Empty when there is nothing to ask about. */
+  explainerMoves(clip: ExplainerClip): Move[] {
+    const slide = this.slide, o = this.object;
+    if (!slide || !o || !this.selectedExplainer) return [];
+    const moves = proposeMoves(videoTimes(slide, o.id), clip.before, clip.timing);
+    return needsReview(moves) ? moves : [];
+  }
+
+  /**
+   * Put a lesson on the slide, or a new take in place of the chosen one. The video, its captions, its transcript and the times in `moves` change in one
+   * undo step. A new take changes nothing else about the object.
+   */
+  applyExplainer(clip: ExplainerClip, previous: string | null, moves: readonly Move[] = []): OSObject | null {
+    const layer = this.layer, slide = this.slide;
+    if (!layer || !slide || !explainerVideo.test(clip.src) || (previous !== null && this.selectedExplainer !== previous)) return null;
+    const obj = previous === null ? newMedia("video", this.placement(this.allocator().object()), clip.src) : this.object;
+    if (!obj) return null;
+    this.record("");
+    // Alt text the author cleared in Explainer is reported there. It never empties what the slide already says.
+    setAvatarContent(obj, { ...clip, description: clip.description.trim() ? clip.description : null });
+    if (previous === null) {
+      const stage = this.project.stage;
+      const scale = Math.min(stage.width * 0.8 / clip.width, stage.height * 0.8 / clip.height);
+      const width = Math.round(clip.width * scale), height = Math.round(clip.height * scale);
+      obj.geometry = { ...obj.geometry, x: Math.round((stage.width - width) / 2), y: Math.round((stage.height - height) / 2), width, height };
+      obj.name = clip.title.trim() || "Explainer video";
+      layer.objects.push(obj);
+      this.sel = { ...this.sel, objectId: obj.id };
+    } else {
+      const to = new Map(moves.map((m) => [m.key, m.to]));
+      for (const time of videoTimes(slide, obj.id)) {
+        const at = to.get(time.key);
+        if (at !== undefined && at !== time.at) time.set(at);
+      }
+    }
+    this.emit({ kind: previous === null || moves.length > 0 ? "structure" : "content", objectId: obj.id });
     return obj;
   }
 

@@ -7,17 +7,8 @@ use std::{
 };
 const OWNER: &str = ".openstage-owner-v1";
 const EDITOR: &str = ".openstage-editor-v1";
-const AREA: &str = "OpenStage-Avatar-Sessions";
 
-fn valid(name: &str) -> bool {
-    name.strip_prefix("avatar-")
-        .and_then(|s| s.split_once('-'))
-        .is_some_and(|(a, b)| {
-            [a, b]
-                .iter()
-                .all(|p| !p.is_empty() && p.len() <= 24 && p.bytes().all(|c| c.is_ascii_digit()))
-        })
-}
+use super::{numbered, Program, AVATAR, EXPLAINER};
 
 fn plain(path: &Path, dir: bool) -> io::Result<()> {
     let m = fs::symlink_metadata(path)?;
@@ -25,7 +16,7 @@ fn plain(path: &Path, dir: bool) -> io::Result<()> {
     {
         use std::os::windows::fs::MetadataExt;
         if m.file_attributes() & 0x400 != 0 {
-            return Err(io::Error::other("Redirected Avatar session"));
+            return Err(io::Error::other("Redirected session"));
         }
     }
     if m.is_symlink() || (if dir { !m.is_dir() } else { !m.is_file() }) {
@@ -48,11 +39,11 @@ fn safe_tree(path: &Path, depth: u8) -> io::Result<()> {
     }
     Ok(())
 }
-pub(super) fn create(temp: &Path, name: &str) -> io::Result<(PathBuf, File)> {
-    if !valid(name) {
+pub(crate) fn create(temp: &Path, program: &Program, name: &str) -> io::Result<(PathBuf, File)> {
+    if !numbered(name, program.prefix) {
         return Err(io::Error::other("Unexpected session name"));
     }
-    let base = temp.join(AREA);
+    let base = temp.join(program.area);
     fs::create_dir_all(&base)?;
     plain(&base, true)?;
     let path = base.join(name);
@@ -72,11 +63,11 @@ fn claim(path: &Path) -> io::Result<Option<File>> {
         Err(std::fs::TryLockError::Error(e)) => Err(e),
     }
 }
-fn clean(path: &Path) -> io::Result<()> {
+fn clean(path: &Path, program: &Program) -> io::Result<()> {
     let Some(name) = path
         .file_name()
         .and_then(|p| p.to_str())
-        .filter(|n| valid(n))
+        .filter(|n| numbered(n, program.prefix))
     else {
         return Ok(());
     };
@@ -116,15 +107,19 @@ fn clean(path: &Path) -> io::Result<()> {
     fs::remove_file(owner_path)?;
     fs::remove_dir(path)
 }
+/// Remove what a crash left behind, for every program. A session that is still in use on either side is kept.
 pub(crate) fn sweep(temp: &Path) -> io::Result<()> {
-    let base = temp.join(AREA);
+    sweep_area(temp, &AVATAR).and(sweep_area(temp, &EXPLAINER))
+}
+fn sweep_area(temp: &Path, program: &Program) -> io::Result<()> {
+    let base = temp.join(program.area);
     if !base.try_exists()? {
         return Ok(());
     }
     plain(&base, true)?;
     let mut error = None;
     for item in fs::read_dir(base)? {
-        if let Err(e) = item.and_then(|item| clean(&item.path())) {
+        if let Err(e) = item.and_then(|item| clean(&item.path(), program)) {
             if e.kind() != io::ErrorKind::NotFound {
                 error = Some(e);
             }
@@ -135,11 +130,11 @@ pub(crate) fn sweep(temp: &Path) -> io::Result<()> {
     }
     Ok(())
 }
-pub(super) fn finish(session: &Path, owner: File) {
+pub(crate) fn finish(session: &Path, program: &Program, owner: File) {
     drop(owner);
-    if let Err(error) = clean(session) {
+    if let Err(error) = clean(session, program) {
         if error.kind() != io::ErrorKind::NotFound {
-            eprintln!("Avatar session cleanup failed. Author will retry on startup. {error}");
+            eprintln!("{} session cleanup failed. Author will retry on startup. {error}", program.name);
         }
     }
 }
@@ -157,8 +152,11 @@ mod tests {
                 .as_nanos()
         ));
         fs::create_dir(&root).unwrap();
-        let (path, owner) = create(&root, "avatar-123-456").unwrap();
-        let other = root.join(AREA).join("avatar-999-888");
+        for program in [&AVATAR, &EXPLAINER] {
+            let session = |numbers: &str| format!("{}{numbers}", program.prefix);
+            assert!(create(&root, program, &session("1-2-3")).is_err());
+            let (path, owner) = create(&root, program, &session("123-456")).unwrap();
+            let other = root.join(program.area).join(session("999-888"));
         fs::create_dir(&other).unwrap();
         let source = path.join("scripts.json");
         fs::write(&source, b"fixture").unwrap();
@@ -171,8 +169,10 @@ mod tests {
         drop(editor);
         sweep(&root).unwrap();
         assert!(!path.exists() && other.exists());
-        assert!(!valid("avatar-123-456-7"));
-        assert!(!valid("avatar--456"));
+        }
+        assert!(!numbered("avatar-123-456-7", AVATAR.prefix));
+        assert!(!numbered("avatar--456", AVATAR.prefix));
+        assert!(!numbered("avatar-1-2", EXPLAINER.prefix));
         fs::remove_dir_all(root).unwrap();
     }
 }

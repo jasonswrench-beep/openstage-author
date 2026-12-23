@@ -244,7 +244,7 @@ rmSync(outDir, { recursive: true, force: true });
 mkdirSync(outDir, { recursive: true });
 if (existsSync(path.join(projectDir, "assets"))) {
   // Hidden files and folders, recordings and the files operating systems leave in folders stay out, as do the empty .gitkeep placeholders.
-  // Avatar keeps earlier takes in the working project for Undo. Only publish referenced versions.
+  // Avatar and Explainer keep earlier takes in the working project for Undo. Only publish referenced versions.
   const used = new Set(referencedAssets([JSON.stringify(pkg)]));
   cpSync(path.join(projectDir, "assets"), path.join(outDir, "assets"), {
     recursive: true,

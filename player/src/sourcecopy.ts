@@ -16,7 +16,7 @@ export function avatarCaptions(outDir: string, used: ReadonlySet<string>): Recor
   const root = realpathSync(outDir);
   let remaining = 6_000_000;
   for (const name of used) {
-    if (!/^assets\/captions\/avatar-\d+-\d+\.vtt$/.test(name)) continue;
+    if (!/^assets\/captions\/(?:avatar|explainer)-\d+-\d+\.vtt$/.test(name)) continue;
     const file = path.join(root, name);
     const info = lstatSync(file, { throwIfNoEntry: false });
     if (!info?.isFile() || info.size > Math.min(remaining, 256_000) || realpathSync(file) !== file) continue;
@@ -31,26 +31,26 @@ export function avatarCaptions(outDir: string, used: ReadonlySet<string>): Recor
 /** Files the operating system leaves in folders, which never belong in a course. Compared without case. */
 const OS_FILES = new Set(["desktop.ini", "thumbs.db", "ehthumbs.db", ".ds_store"]);
 /** Folders and files a recording leaves, which must never be published (the interaction log can hold window titles and keys). */
-const RECORDING = new Set(["capture", "captures", "events.jsonl", "avatar-sources"]);
+const RECORDING = new Set(["capture", "captures", "events.jsonl", "avatar-sources", "explainer-sources"]);
 
 /** Whether a path inside the project (forward slashes) may ever be published: no part hidden or reserved, no recording, no OS file. */
 export function mayBePublished(rel: string): boolean {
   const parts = rel.split("/");
-  if (/\.osavatar$/i.test(rel)) return false;
+  if (/\.(?:osavatar|osexplain)$/i.test(rel)) return false;
   if (rel === "" || path.isAbsolute(rel) || /^[A-Za-z]:/.test(rel)) return false;
   return parts.every((part) => part !== "" && part !== "." && part !== ".." && !part.startsWith(".") && !RECORDING.has(part.toLowerCase()))
     && !OS_FILES.has((parts[parts.length - 1] ?? "").toLowerCase());
 }
 
-/** Older Avatar takes stay in the project for Undo. A similar name alone does not make a file a take. */
+/** Older Avatar and Explainer takes stay in the project for Undo. A similar name alone does not make a file a take. */
 export function includeCourseAsset(projectDir: string, rel: string, used: ReadonlySet<string>): boolean {
   if (!mayBePublished(rel)) return false;
   if (used.has(rel)) return true;
-  const match = /^assets\/video\/(avatar-\d+-\d+)\.(?:mp4|webm)$/.exec(rel)
-    ?? /^assets\/captions\/(avatar-\d+-\d+)\.vtt$/.exec(rel);
+  const match = /^assets\/video\/(avatar-\d+-\d+)\.(?:mp4|webm)$/.exec(rel) ?? /^assets\/video\/(explainer-\d+-\d+)\.mp4$/.exec(rel)
+    ?? /^assets\/captions\/((?:avatar|explainer)-\d+-\d+)\.vtt$/.exec(rel);
   if (!match) return true;
   const stem = match[1]!;
-  if (existsSync(path.join(projectDir, "avatar-sources", stem + ".osavatar"))) return false;
+  if (existsSync(path.join(projectDir, ...(stem.startsWith("avatar-") ? ["avatar-sources", stem + ".osavatar"] : ["explainer-sources", stem + ".osexplain"])))) return false;
   // The source folder can be missing in a copy of the course. Recognise a paired take there too.
   const others = rel.endsWith(".vtt") ? ["video/" + stem + ".mp4", "video/" + stem + ".webm"] : ["captions/" + stem + ".vtt"];
   return !others.some((other) => existsSync(path.join(projectDir, "assets", other)));

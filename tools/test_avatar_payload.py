@@ -108,7 +108,8 @@ class Companion(unittest.TestCase):
             avatar.read_index(self.index)
 
     def test_no_development_environment_leaks_into_either_build(self):
-        env = {"Path": "ok", avatar.PIN: "old", "openstage_avatar_dev": "X", "OPENSTAGE_AVATAR_PYTHON": "Y"}
+        env = {"Path": "ok", avatar.PIN: "old", "openstage_avatar_dev": "X", "OPENSTAGE_AVATAR_PYTHON": "Y",
+               avatar.EXPLAINER_PIN: "old", "OPENSTAGE_EXPLAINER_DEV": "Z"}
         self.assertEqual(avatar.editor_env(env), {"Path": "ok"})
         self.assertEqual(avatar.editor_env(env, "b"*64), {"Path": "ok", avatar.PIN: "b"*64})
         with self.assertRaises(ValueError):
@@ -136,12 +137,25 @@ class Companion(unittest.TestCase):
             return build
 
     def test_author_only_is_still_the_default(self):
-        self.run_build([]).assert_called_once_with(False, None, False, None)
+        self.run_build([]).assert_called_once_with(False, None, False, None, None)
         self.assertFalse((self.payload / "Avatar").exists())
 
     def test_a_trial_passes_the_digest_and_carries_no_companion(self):
-        self.run_build(self.args).assert_called_once_with(True, None, False, self.files[avatar.BRIDGE]["sha256"])
+        self.run_build(self.args).assert_called_once_with(True, None, False, self.files[avatar.BRIDGE]["sha256"], None)
         self.assertFalse((self.payload / "Avatar").exists())
+
+    def test_a_trial_is_tied_to_one_explainer_and_a_release_to_none(self):
+        program = self.source.parent / "openstage-explainer.exe"
+        program.write_bytes(b"program")
+        flags = ["--trial", "--explainer-exe", str(program)]
+        digest = avatar.hashlib.sha256(b"program").hexdigest()
+        self.run_build(flags).assert_called_once_with(True, None, False, None, digest)
+        self.assertEqual(avatar.editor_env({}, None, digest), {avatar.EXPLAINER_PIN: digest})
+        renamed = program.with_name("other.exe")
+        renamed.write_bytes(b"program")
+        for args in (flags[1:], [*flags, "--sign"], flags[:-1], [*flags, *flags[1:]], [*flags[:2], str(renamed)], [*flags[:2], str(program) + "x"]):
+            with self.subTest(args=args), self.assertRaises(SystemExit):
+                installer.explainer_pin(args)
 
     def test_stage_only_never_compiles(self):
         self.run_build([*self.args, "--stage-only"]).assert_not_called()

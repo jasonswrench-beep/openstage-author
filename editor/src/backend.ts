@@ -97,6 +97,8 @@ export interface Backend {
   saveDeckPicture(dir: string, name: string, bytes: Uint8Array): Promise<string>;
   /** Ask the author for a file of one kind. Null if they cancelled. */
   pickFile(kind: AssetKindName): Promise<string | null>;
+  /** Ask the author for a lesson saved by OpenStage Explainer (.osexplain). Null if they cancelled. */
+  pickLesson(): Promise<string | null>;
   /** Copy a file into the project's assets folder for its kind. Returns its path inside the project. */
   importAsset(dir: string, source: string, kind: AssetKindName): Promise<string>;
   /** Every file in the project's asset folders. */
@@ -324,7 +326,7 @@ export interface Backend {
   confirm(message: string): Promise<boolean>;
   setTitle(title: string): Promise<void>;
   /** Called with a function that returns true if closing would lose work. */
-  guardClose(hasUnsaved: () => boolean, editingAvatar?: () => boolean): void;
+  guardClose(hasUnsaved: () => boolean, editingIn?: () => string | null): void;
 }
 
 const isTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -387,6 +389,10 @@ const tauriBackend: Backend = {
     const forced = testPick(kind);
     if (forced !== undefined) return forced;
     const picked = await openDialog({ multiple: false, title: PICK_TITLES[kind], filters: [{ name: PICK_TITLES[kind], extensions: PICK_EXTENSIONS[kind] }] });
+    return typeof picked === "string" ? picked : null;
+  },
+  async pickLesson() {
+    const picked = await openDialog({ multiple: false, title: "Find the lesson", filters: [{ name: "OpenStage Explainer lesson", extensions: ["osexplain"] }] });
     return typeof picked === "string" ? picked : null;
   },
   importAsset: (dir, source, kind) => invoke<string>("import_asset", { dir, source, kind }),
@@ -606,11 +612,12 @@ const tauriBackend: Backend = {
   onHotkey: (listener) => listen<string>("hotkey", (e) => listener(e.payload)),
   confirm: async (message) => testConfirm(message) ?? confirmDialog(message, { title: "OpenStage Author", kind: "warning" }),
   setTitle: (title) => getCurrentWindow().setTitle(title),
-  guardClose(hasUnsaved, editingAvatar) {
+  guardClose(hasUnsaved, editingIn) {
     void getCurrentWindow().onCloseRequested(async (event) => {
-      if (editingAvatar?.()) {
+      const program = editingIn?.();
+      if (program) {
         event.preventDefault();
-        await messageDialog("Finish saving in Avatar or close its window before closing Author. Your slide is waiting for the result.", { title: "Avatar edit in progress", kind: "warning" });
+        await messageDialog(`Finish saving in ${program} or close its window before closing Author. Your slide is waiting for the result.`, { title: `${program} edit in progress`, kind: "warning" });
         return;
       }
       if (hasUnsaved() && !(await confirmDialog("You have unsaved changes. Close anyway?", { title: "OpenStage Author", kind: "warning" }))) {
@@ -647,6 +654,9 @@ const previewBackend: Backend = {
   saveDeckPicture: (dir, name, bytes) => post<string>("/api/save-deck-picture", { dir, name, data: bytesToBase64(bytes) }),
   async pickFile(kind) {
     return new URLSearchParams(location.search).get(kind) ?? window.prompt(`Path of a ${kind} file`);
+  },
+  async pickLesson() {
+    return null;
   },
   importAsset: (dir, source, kind) => post<string>("/api/import", { dir, source, kind }),
   listAssets: (dir) => post<AssetFile[]>("/api/assets", { dir }),
@@ -953,9 +963,9 @@ const previewBackend: Backend = {
   async setTitle(title) {
     document.title = title;
   },
-  guardClose(hasUnsaved, editingAvatar) {
+  guardClose(hasUnsaved, editingIn) {
     window.addEventListener("beforeunload", (e) => {
-      if (hasUnsaved() || editingAvatar?.()) e.preventDefault();
+      if (hasUnsaved() || editingIn?.()) e.preventDefault();
     });
   },
 };

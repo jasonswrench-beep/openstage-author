@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
 """Check a frozen OpenStage Avatar distribution, and bind its launch catalog to a trial build of the Windows editor.
+OpenStage Explainer is a single program, so a trial is bound to the hash of that file.
 
-Avatar has its own installer. A release of Author carries none of it and accepts a copy whose catalog is signed (avatar_trust.rs).
+Avatar has its own installer. A release of Author carries none of it and accepts a copy whose catalog is signed (companion/trust.rs).
 A trial build cannot ask for a signature, so it is compiled with the hash of the one catalog it accepts."""
 import hashlib
 import json
@@ -12,6 +13,7 @@ import stat
 
 BRIDGE = "AuthorBridge.json"
 PIN = "OPENSTAGE_AVATAR_BRIDGE_SHA256"
+EXPLAINER_PIN = "OPENSTAGE_EXPLAINER_SHA256"
 REQUIRED = {"OpenStage_Avatar.pyw", "OpenStage Avatar.exe", "Runtime/Python/pythonw.exe",
             "Runtime/manifest.json", "bridge32.py", "scripts48.py"}
 
@@ -107,11 +109,22 @@ def verify(source, index_path):
     return pin
 
 
-def editor_env(env, pin=None):
+def explainer_digest(program):
+    """The hash of the one Explainer program a trial accepts."""
+    program = Path(program)
+    _plain(program, False)
+    if program.name != "openstage-explainer.exe":
+        raise ValueError("Choose openstage-explainer.exe, under the name its installer gives it")
+    with program.open("rb") as src:
+        return hashlib.file_digest(src, "sha256").hexdigest()
+
+
+def editor_env(env, pin=None, explainer=None):
     clean = {k: v for k, v in env.items() if k.upper() not in
-             (PIN, "OPENSTAGE_AVATAR_DEV", "OPENSTAGE_AVATAR_PYTHON")}
-    if pin:
-        if not re.fullmatch("[a-f0-9]{64}", pin):
-            raise ValueError("Invalid Avatar launch catalog digest")
-        clean[PIN] = pin
+             (PIN, "OPENSTAGE_AVATAR_DEV", "OPENSTAGE_AVATAR_PYTHON", EXPLAINER_PIN, "OPENSTAGE_EXPLAINER_DEV")}
+    for name, digest in ((PIN, pin), (EXPLAINER_PIN, explainer)):
+        if digest:
+            if not re.fullmatch("[a-f0-9]{64}", digest):
+                raise ValueError("Invalid companion digest")
+            clean[name] = digest
     return clean

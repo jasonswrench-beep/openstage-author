@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Where OpenStage Avatar is installed, and the launch catalog inside its signed AuthorBridge.dll.
+//! Where a companion program is installed, and the small resource in one of its signed files that says what it is.
+//! Avatar signs a launch catalog (AuthorBridge.dll). Explainer is one program, so the program itself is signed and stamped.
 //!
 //! The signature has to be valid, timestamped and made with the OpenStage signing identity: the signer's name, the authority that issued
 //! the certificate, and the identity number that authority gave the signer. Another person's certificate in the same name has another number.
-//! These are the same facts OpenStage Hub checks before it installs a program (its brand.json). They are in this program, never in Avatar's folder.
+//! These are the same facts OpenStage Hub checks before it installs a program (its brand.json). They are in this program, never in the companion's folder.
 #![cfg_attr(not(windows), allow(dead_code))]
 use std::path::{Path, PathBuf};
 
@@ -27,17 +28,22 @@ fn ours(found: &Signature) -> bool {
 }
 
 #[cfg(not(windows))]
-pub(super) fn install_folder(_trial: bool) -> Option<PathBuf> {
+pub(crate) fn install_folder(_key: &str) -> Option<PathBuf> {
     None
 }
 
 #[cfg(not(windows))]
-pub(super) fn signed_catalog(_path: &Path, _max: usize) -> Result<Vec<u8>, String> {
-    Err("OpenStage Avatar is for Windows.".into())
+pub(crate) fn signed_resource(_path: &Path, _max: usize) -> Result<Vec<u8>, String> {
+    Err("This program is for Windows.".into())
+}
+
+#[cfg(not(windows))]
+pub(crate) fn hold(path: &Path) -> std::io::Result<std::fs::File> {
+    std::fs::File::open(path)
 }
 
 #[cfg(windows)]
-pub(super) use windows::{install_folder, signed_catalog};
+pub(crate) use windows::{hold, install_folder, signed_resource};
 
 #[cfg(windows)]
 mod windows {
@@ -52,9 +58,9 @@ mod windows {
         text.encode_wide().chain(Some(0)).collect()
     }
 
-    /// The folder Avatar's installer recorded for this Windows account.
-    pub(in super::super) fn install_folder(trial: bool) -> Option<PathBuf> {
-        let key = wide(if trial { r"Software\OpenStage\Avatar Trial" } else { r"Software\OpenStage\Avatar" }.as_ref());
+    /// The folder a companion's installer recorded for this Windows account.
+    pub(crate) fn install_folder(key: &str) -> Option<PathBuf> {
+        let key = wide(key.as_ref());
         let name = wide("InstallFolder".as_ref());
         let mut text = vec![0u16; 1024];
         let mut bytes = (text.len() * 2) as u32;
@@ -96,7 +102,7 @@ mod windows {
             .collect()
     }
 
-    /// Who signed an open file, when Windows accepts the signature. Nothing is looked up online: Avatar has to open with no network.
+    /// Who signed an open file, when Windows accepts the signature. Nothing is looked up online: a companion has to open with no network.
     pub(super) fn signature(path: &[u16], file: &std::fs::File) -> Result<Signature, String> {
         unsafe {
             let mut info: WINTRUST_FILE_INFO = std::mem::zeroed();
@@ -142,14 +148,14 @@ mod windows {
         unsafe {
             let module = LoadLibraryExW(path.as_ptr(), std::ptr::null_mut(), LOAD_LIBRARY_AS_DATAFILE | LOAD_LIBRARY_AS_IMAGE_RESOURCE);
             if module.is_null() {
-                return Err("The Avatar catalog could not be opened.".into());
+                return Err("The signed file could not be opened.".into());
             }
             let found = FindResourceW(module, 1 as _, 10 as _);
             let size = if found.is_null() { 0 } else { SizeofResource(module, found) as usize };
             let loaded = if size == 0 || size > max { std::ptr::null_mut() } else { LoadResource(module, found) };
             let bytes = if loaded.is_null() { std::ptr::null() } else { LockResource(loaded).cast::<u8>() };
             let result = if bytes.is_null() {
-                Err("The Avatar catalog is missing.".into())
+                Err("The signed file does not say what it is.".into())
             } else {
                 Ok(std::slice::from_raw_parts(bytes, size).to_vec())
             };
@@ -158,13 +164,18 @@ mod windows {
         }
     }
 
-    pub(in super::super) fn signed_catalog(path: &Path, max: usize) -> Result<Vec<u8>, String> {
+    /// Open a file so that nothing can change, replace or remove it until the handle is dropped. It can still be read and started.
+    pub(crate) fn hold(path: &Path) -> std::io::Result<std::fs::File> {
         const FILE_SHARE_READ: u32 = 1;
-        // Held open throughout, so the file cannot change between the signature check and reading the catalog.
-        let file = std::fs::OpenOptions::new().read(true).share_mode(FILE_SHARE_READ).open(path).map_err(|e| e.to_string())?;
+        std::fs::OpenOptions::new().read(true).share_mode(FILE_SHARE_READ).open(path)
+    }
+
+    pub(crate) fn signed_resource(path: &Path, max: usize) -> Result<Vec<u8>, String> {
+        // Held open throughout, so the file cannot change between the signature check and reading the resource.
+        let file = hold(path).map_err(|e| e.to_string())?;
         let name = wide(path.as_os_str());
         if !ours(&signature(&name, &file)?) {
-            return Err("The Avatar catalog is signed by someone else.".into());
+            return Err("The file is signed by someone else.".into());
         }
         let bytes = resource(&name, max)?;
         drop(file);
@@ -183,7 +194,7 @@ mod windows {
         fn an_unsigned_file_has_no_catalog() {
             let exe = std::env::current_exe().unwrap();
             assert!(read(&exe).is_err());
-            assert!(signed_catalog(&exe, 65536).is_err());
+            assert!(signed_resource(&exe, 65536).is_err());
         }
 
         /// OPENSTAGE_SIGNED_FILE names an OpenStage program or setup; OPENSTAGE_OTHER_FILE one signed by somebody else;
@@ -196,7 +207,7 @@ mod windows {
             assert!(ours(&own), "{own:?}");
             let other = read(&file("OPENSTAGE_OTHER_FILE")).unwrap();
             assert!(other.timestamped && !ours(&other), "{other:?}");
-            assert!(signed_catalog(&file("OPENSTAGE_OTHER_FILE"), 65536).unwrap_err().contains("someone else"));
+            assert!(signed_resource(&file("OPENSTAGE_OTHER_FILE"), 65536).unwrap_err().contains("someone else"));
             let bridge = wide(file("OPENSTAGE_BRIDGE_FILE").as_os_str());
             let json = std::fs::read(file("OPENSTAGE_BRIDGE_JSON")).unwrap();
             assert_eq!(resource(&bridge, 65536).unwrap(), json);
