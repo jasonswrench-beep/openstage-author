@@ -27,9 +27,19 @@ fn ours(found: &Signature) -> bool {
         && found.usages.iter().any(|u| u == IDENTITY)
 }
 
+/// The folder a companion's installer recorded for this Windows account.
+pub(crate) fn install_folder(key: &str) -> Option<PathBuf> {
+    recorded_folder(key, "InstallFolder")
+}
+
 #[cfg(not(windows))]
-pub(crate) fn install_folder(_key: &str) -> Option<PathBuf> {
+pub(crate) fn recorded_folder(_key: &str, _value: &str) -> Option<PathBuf> {
     None
+}
+
+#[cfg(not(windows))]
+pub(crate) fn signed_program(_path: &Path) -> Result<std::fs::File, String> {
+    Err("This program is for Windows.".into())
 }
 
 #[cfg(not(windows))]
@@ -43,7 +53,7 @@ pub(crate) fn hold(path: &Path) -> std::io::Result<std::fs::File> {
 }
 
 #[cfg(windows)]
-pub(crate) use windows::{hold, install_folder, signed_resource};
+pub(crate) use windows::{hold, recorded_folder, signed_program, signed_resource};
 
 #[cfg(windows)]
 mod windows {
@@ -58,10 +68,10 @@ mod windows {
         text.encode_wide().chain(Some(0)).collect()
     }
 
-    /// The folder a companion's installer recorded for this Windows account.
-    pub(crate) fn install_folder(key: &str) -> Option<PathBuf> {
+    /// The folder in one value of a key for this Windows account. An empty name is the key's default value.
+    pub(crate) fn recorded_folder(key: &str, value: &str) -> Option<PathBuf> {
         let key = wide(key.as_ref());
-        let name = wide("InstallFolder".as_ref());
+        let name = wide(value.as_ref());
         let mut text = vec![0u16; 1024];
         let mut bytes = (text.len() * 2) as u32;
         let status = unsafe {
@@ -170,14 +180,19 @@ mod windows {
         std::fs::OpenOptions::new().read(true).share_mode(FILE_SHARE_READ).open(path)
     }
 
-    pub(crate) fn signed_resource(path: &Path, max: usize) -> Result<Vec<u8>, String> {
-        // Held open throughout, so the file cannot change between the signature check and reading the resource.
+    /// The file, held open so that it cannot change, when it is signed with the OpenStage identity.
+    pub(crate) fn signed_program(path: &Path) -> Result<std::fs::File, String> {
         let file = hold(path).map_err(|e| e.to_string())?;
-        let name = wide(path.as_os_str());
-        if !ours(&signature(&name, &file)?) {
+        if !ours(&signature(&wide(path.as_os_str()), &file)?) {
             return Err("The file is signed by someone else.".into());
         }
-        let bytes = resource(&name, max)?;
+        Ok(file)
+    }
+
+    pub(crate) fn signed_resource(path: &Path, max: usize) -> Result<Vec<u8>, String> {
+        // Held open throughout, so the file cannot change between the signature check and reading the resource.
+        let file = signed_program(path)?;
+        let bytes = resource(&wide(path.as_os_str()), max)?;
         drop(file);
         Ok(bytes)
     }

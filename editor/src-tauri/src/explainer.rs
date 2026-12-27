@@ -5,7 +5,7 @@
 //! and waits. Explainer puts a finished lesson in `result/` with one rename. No `result/` means the author closed it without saving.
 //! Everything that comes back is checked against its manifest before it is copied, under names Author chooses. The slide itself is
 //! changed by the page (Model.applyExplainer), as one undo step. docs/explainer-integration.md has the whole exchange.
-use crate::companion::{current, numbered, sessions, trust, EXPLAINER};
+use crate::companion::{current, numbered, program_in, sessions, trust, EXPLAINER};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
@@ -99,23 +99,6 @@ fn stamped(bytes: &[u8]) -> bool {
     serde_json::from_slice::<Stamp>(bytes).is_ok_and(|s| s == Stamp { app: "openstage-explainer".into(), protocol: PROTOCOL })
 }
 
-/// The program in a folder, when it is a real file in a real folder and not a link to another place.
-fn program_in(root: &Path) -> Option<PathBuf> {
-    let plain = |path: &Path| {
-        let info = fs::symlink_metadata(path).ok()?;
-        #[cfg(windows)]
-        {
-            use std::os::windows::fs::MetadataExt;
-            if info.file_attributes() & 0x400 != 0 {
-                return None;
-            }
-        }
-        (!info.is_symlink()).then_some(info)
-    };
-    let exe = root.join(PROGRAM);
-    (root.is_absolute() && plain(root)?.is_dir() && plain(&exe)?.is_file()).then_some(exe)
-}
-
 /// A trial: the one program this build was made for.
 fn pinned(exe: &Path, pin: &str) -> bool {
     let hash = || -> io::Result<String> {
@@ -131,7 +114,7 @@ fn located() -> Option<PathBuf> {
     if let Some(exe) = option_env!("OPENSTAGE_EXPLAINER_DEV") {
         return Some(PathBuf::from(exe));
     }
-    program_in(&trust::install_folder(if PIN.is_some() { EXPLAINER.trial_key } else { EXPLAINER.key })?)
+    program_in(&trust::install_folder(if PIN.is_some() { EXPLAINER.trial_key } else { EXPLAINER.key })?, PROGRAM)
 }
 
 /// The program to start, held so that it cannot be swapped between the check and the start.
@@ -648,9 +631,9 @@ mod tests {
             assert!(!stamped(other));
         }
         let (_root, folder, _) = scratch("trust");
-        assert!(program_in(&folder).is_none());
+        assert!(program_in(&folder, PROGRAM).is_none());
         fs::write(folder.join(PROGRAM), b"program").unwrap();
-        let exe = program_in(&folder).unwrap();
+        let exe = program_in(&folder, PROGRAM).unwrap();
         assert!(pinned(&exe, &format!("{:x}", Sha256::digest(b"program"))));
         assert!(!pinned(&exe, &"0".repeat(64)) && !pinned(&exe, ""));
         // An unsigned program in the release's place is refused.

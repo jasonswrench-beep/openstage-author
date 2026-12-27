@@ -13,7 +13,7 @@ import { parseMade, parsePlugins, parseServiceAnswer, type MadeAnswer, type Plug
 import type { FileText, OpenedProject } from "./model.ts";
 import { base64ToBytes, parseMakeResult, type CachedAudio, type MakeResult } from "./narration.ts";
 import { parseSample, type SampleAnswer } from "./voicesample.ts";
-import { parsePublishResult, type PublishResult } from "./publishing.ts";
+import { parsePublishResult, type PackageKind, type PublishResult } from "./publishing.ts";
 import { parseTranslationAnswer, type TranslationExported, type TranslationFailed, type TranslationImported } from "./translation.ts";
 import type { CaptureCheck, HotkeyBinding, HotkeyResult, StreamExit, StreamState } from "./recorder.ts";
 import { parseSpeechStatus, type SpeechStatus } from "./recognition.ts";
@@ -126,6 +126,10 @@ export interface Backend {
    * learning-record-store hosts the course may report to (none: any).
    */
   publish(dir: string, folder: string, options?: { video?: boolean; name?: string; headings?: string; font?: string; source?: boolean; hosts?: string[] }): Promise<PublishResult>;
+  /** Whether OpenStage Track is installed on this computer. */
+  trackAvailable(): Promise<boolean>;
+  /** Make one package of the saved project and open it in OpenStage Track. */
+  testInTrack(dir: string, kind: PackageKind): Promise<PublishResult>;
   /** Copy a whole project into an empty folder, for a new version of the course. */
   copyProject(from: string, to: string): Promise<void>;
   /** Stop the preview or publish that is running. Returns whether there was one. */
@@ -412,6 +416,10 @@ const tauriBackend: Backend = {
   async publish(dir, folder, options) {
     return parsePublishResult(await invoke<string>("publish_project", { dir, folder, video: options?.video === true, name: options?.name ?? null, headings: options?.headings ?? null, font: options?.font ?? null, source: options?.source === true, hosts: options?.hosts ?? null }));
   },
+  trackAvailable: () => invoke<boolean>("track_available"),
+  async testInTrack(dir, kind) {
+    return parsePublishResult(await invoke<string>("test_in_track", { dir, package: kind }));
+  },
   copyProject: (from, to) => invoke<void>("copy_project", { from, to }),
   cancelJob: () => invoke<boolean>("cancel_job"),
   openInBrowser: (path) => invoke<void>("open_in_browser", { path }),
@@ -688,6 +696,12 @@ const previewBackend: Backend = {
   },
   async publish() {
     throw new Error("Publishing needs the desktop app.");
+  },
+  async trackAvailable() {
+    return false;
+  },
+  async testInTrack() {
+    throw new Error("Testing in Track needs the desktop app.");
   },
   async copyProject(from, to) {
     await post("/api/copy-project", { from, to });

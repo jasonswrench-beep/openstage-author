@@ -3,7 +3,7 @@
 //!
 //! Avatar (avatar.rs) and Explainer (explainer.rs) each have their own installer and releases. Author finds the program, checks that it is
 //! OpenStage's own (companion/trust.rs), gives it a private folder for one job (companion/sessions.rs) and waits for it to close.
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 pub(crate) mod sessions;
 pub(crate) mod trust;
@@ -34,6 +34,23 @@ pub(crate) const EXPLAINER: Program = Program {
     key: r"Software\OpenStage\Explainer",
     trial_key: r"Software\OpenStage\Explainer Trial",
 };
+
+/// The program in a folder, when it is a real file in a real folder and not a link to another place.
+pub(crate) fn program_in(root: &Path, program: &str) -> Option<PathBuf> {
+    let plain = |path: &Path| {
+        let info = std::fs::symlink_metadata(path).ok()?;
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::MetadataExt;
+            if info.file_attributes() & 0x400 != 0 {
+                return None;
+            }
+        }
+        (!info.is_symlink()).then_some(info)
+    };
+    let exe = root.join(program);
+    (root.is_absolute() && plain(root)?.is_dir() && plain(&exe)?.is_file()).then_some(exe)
+}
 
 /// The two numbers after the prefix, when the name has exactly them. File names and session names are both made this way.
 pub(crate) fn numbered(name: &str, prefix: &str) -> bool {

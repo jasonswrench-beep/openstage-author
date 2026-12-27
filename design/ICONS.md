@@ -55,6 +55,7 @@ with a spoken name and a tooltip. See `DESIGN-GUIDE.md` for the rules and what e
 | Top bar | Redo | [redo-2](https://lucide.dev/icons/redo-2) | Ctrl+Y |
 | Top bar | Save | [save](https://lucide.dev/icons/save) | Ctrl+S |
 | Top bar | Preview | [monitor-play](https://lucide.dev/icons/monitor-play) | Ctrl+P |
+| Top bar | Test in Track | [clipboard-check](https://lucide.dev/icons/clipboard-check) |  |
 | Top bar | Publish | [upload](https://lucide.dev/icons/upload) | Ctrl+Shift+P |
 | Top bar | Search for a command | [search](https://lucide.dev/icons/search) | Ctrl+K |
 | Top bar | All changes saved | [circle-check](https://lucide.dev/icons/circle-check) |  |

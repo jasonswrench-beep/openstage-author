@@ -63,7 +63,7 @@ import { brief, paragraphsOf } from "./paragraphs.ts";
 import { describeAnimation, describeSlideTransition, effectChoices, isStartingAnimation, MAX_DURATION, MIN_DURATION, type Phase } from "./animation.ts";
 import { openAbout } from "./aboutdialog.ts";
 import { MenuBar, uiIcon, type MenuCommand, type MenuDef, type MenuEntry } from "./menubar.ts";
-import { ariaKeysFor, keyWords } from "./platform.ts";
+import { ariaKeysFor, IS_MAC, keyWords } from "./platform.ts";
 import { PopupMenu, menuButton } from "./popupmenu.ts";
 import { openCommandSearch, searchEntries, slidesFoundText, type SearchEntry } from "./commandsearch.ts";
 import { cleanSectionName, slidesWord, SECTION_NAME_MAX, type SortBy } from "./sections.ts";
@@ -89,7 +89,8 @@ import { addRecent, findRecent, recentTitle, removeRecent, sameFolder, type Rece
 import { openPublish } from "./publishdialog.ts";
 import { openTranslate } from "./translatedialog.ts";
 import { openMcp } from "./mcpdialog.ts";
-import { failureText, narrationLine } from "./publishing.ts";
+import { failureText, narrationLine, type PackageKind } from "./publishing.ts";
+import { openTrackTest } from "./trackdialog.ts";
 import { newProjectFiles } from "./template.ts";
 import { askTheme } from "./themepicker.ts";
 import { editTheme as editThemeDialog } from "./themeeditor.ts";
@@ -222,6 +223,9 @@ export class App {
   private get companionPending(): boolean { return this.companion !== null; }
   private readonly avatarBtn: HTMLButtonElement;
   private readonly previewBtn: HTMLButtonElement;
+  private readonly trackBtn: HTMLButtonElement;
+  /** The package Test in Track made last, offered again next time. */
+  private trackPackage: PackageKind = "scorm12";
   private readonly publishBtn: HTMLButtonElement;
   /** Opens the command search (Ctrl+K). It looks like a box to type in, as the search does in other programs' title bars. */
   private readonly searchBtn: HTMLButtonElement;
@@ -292,6 +296,7 @@ export class App {
     this.redoBtn = this.barButton("Redo", "redo-2", "Redo (Ctrl+Y)", () => this.redo());
     this.avatarBtn = this.barButton("Add talking avatar", "user-round", "Choose a talking head, voice and script in OpenStage Avatar", () => void this.editAvatar(!!this.model?.selectedAvatar));
     this.previewBtn = this.barButton("Preview", "monitor-play", "See the course in your browser as it is now, saved or not (Ctrl+P)", () => void this.preview());
+    this.trackBtn = this.barButton("Test in Track", "clipboard-check", "Open the course in OpenStage Track, which plays it the way an LMS would and shows what it reports", () => void this.testInTrack());
     this.publishBtn = this.barButton("Publish", "upload", "Make packages for your LMS: SCORM 1.2, SCORM 2004 and xAPI (Ctrl+Shift+P)", () => void this.publish());
     this.publishBtn.classList.add("primary");
     // Its name starts with the word it shows, so someone who says "click Search" reaches it.
@@ -314,7 +319,7 @@ export class App {
     const brand = h("div", { class: "brand" },
       h("img", { class: "brand-mark", src: "brand-author.svg", alt: "", width: 28, height: 28 }),
       h("h1", {}, h("span", { class: "brand-name", text: "OpenStage" }), " ", h("span", { class: "brand-product", text: "Author" })));
-    const quick = h("div", { class: "quick-actions", role: "group", "aria-label": "Main actions" }, this.undoBtn, this.redoBtn, this.saveBtn, ...(this.avatarAvailable ? [this.avatarBtn] : []), this.previewBtn, this.publishBtn);
+    const quick = h("div", { class: "quick-actions", role: "group", "aria-label": "Main actions" }, this.undoBtn, this.redoBtn, this.saveBtn, ...(this.avatarAvailable ? [this.avatarBtn] : []), this.previewBtn, ...(IS_MAC ? [] : [this.trackBtn]), this.publishBtn);
     const header = h("header", { class: "topbar" },
       h("div", { class: "shell" }, brand, h("div", { class: "doc" }, this.docTitle, this.saveState), this.searchBtn, this.recordingChip, quick),
       h("div", { class: "menu-row" }, this.menuBar.element));
@@ -475,6 +480,7 @@ export class App {
       powerPoint: cmd({ label: "PowerPoint slides...", icon: "presentation", title: "Bring slides in from a PowerPoint presentation, or bring slides you brought in earlier up to date after the presentation changed", run: () => void this.openPowerPointDialog(), enabled: open }),
       translate: cmd({ label: "Translate...", icon: "languages", title: "Make a file for translating the course into another language, and bring the translation back", run: () => void this.translate(), enabled: free }),
       preview: cmd({ label: "Preview", icon: "monitor-play", keys: "Ctrl+P", title: "See the course in your browser as it is now, saved or not", run: () => void this.preview(), enabled: free }),
+      track: cmd({ label: "Test in Track...", icon: "clipboard-check", title: "Open the course in OpenStage Track, which plays it the way an LMS would and shows what it reports", run: () => void this.testInTrack(), enabled: free }),
       publish: cmd({ label: "Publish...", icon: "upload", keys: "Ctrl+Shift+P", title: "Make packages for your LMS: SCORM 1.2, SCORM 2004 and xAPI", run: () => void this.publish(), enabled: free }),
 
       undo: cmd({ label: "Undo", icon: "undo-2", keys: "Ctrl+Z", run: () => this.undo(), enabled: () => !!this.model?.canUndo }),
@@ -554,7 +560,7 @@ export class App {
       { id: "file", label: "File", items: [
         c.newProject, c.openProject, c.save, c.saveNewVersion, c.closeProject, "-",
         { ...c.slidesFromFile, label: "Add slides from a file..." }, c.shareSlides, c.powerPoint, c.translate, "-",
-        c.preview, c.publish, c.publishStyle, c.a11yBlockers,
+        c.preview, ...(IS_MAC ? [] : [c.track]), c.publish, c.publishStyle, c.a11yBlockers,
       ] },
       { id: "edit", label: "Edit", items: [c.undo, c.redo, "-", c.editText, "-", ...this.objectEntries()] },
       { id: "insert", label: "Insert", items: [c.insertGallery, ...(this.avatarAvailable ? [c.addAvatar, c.editAvatar, c.editScripts] : []), c.placeAvatar, c.placeAvatars, ...(this.explainerAvailable ? [c.addExplainer, c.editExplainer] : []), "-", ...c.addObjects, "-", c.recordScreen, c.game, c.quizFromFile, c.interactiveVideo, ...(this.presenterAddon ? [c.presenter] : [])] },
@@ -566,7 +572,7 @@ export class App {
       ] },
       { id: "design", label: "Design", items: [c.themes, c.characters, c.assets, c.variables] },
       { id: "narration", label: "Narration", items: [c.narration, "-", c.timing, c.timeline, "-", c.recordScreen] },
-      { id: "review", label: "Review", items: [c.problems, "-", c.preview, c.publish] },
+      { id: "review", label: "Review", items: [c.problems, "-", c.preview, ...(IS_MAC ? [] : [c.track]), c.publish] },
       { id: "tools", label: "Tools", items: [c.ai, c.mcp] },
       { id: "help", label: "Help", items: [c.search, c.keys, "-", c.updates, c.about] },
     ];
@@ -975,6 +981,26 @@ export class App {
     } finally {
       this.working = false;
       this.updateChrome();
+    }
+  }
+
+  /** The Test in Track dialog: saves the project, makes one package and opens it in OpenStage Track (docs/track-integration.md). */
+  async testInTrack(): Promise<void> {
+    const m = this.model;
+    if (!m || this.working) return;
+    this.working = true;
+    this.updateChrome();
+    let said = "";
+    try {
+      const done = await openTrackTest({ backend, dir: m.dir, package: this.trackPackage, save: async () => (await this.writeChanges()) !== null });
+      this.trackPackage = done.package;
+      said = done.said;
+    } finally {
+      this.working = false;
+      this.updateChrome();
+      this.trackBtn.focus();
+      if (said) this.announce(said);
+      void this.refreshNarration(); // making the package makes any audio that was missing
     }
   }
 
@@ -2990,6 +3016,7 @@ ${errorText(err)}`);
       this.avatarBtn.title = m?.avatarSeed ? "Start an avatar script with a copy of the selected text" : avatarAction + " in OpenStage Avatar";
     }
     this.setEnabled(this.previewBtn, !!m && !this.working);
+    this.setEnabled(this.trackBtn, !!m && !this.working);
     this.setEnabled(this.publishBtn, !!m && !this.working);
     this.statusSave.textContent = !m ? "No project open" : m.dirty ? "Unsaved changes" : "All changes saved";
     this.docTitle.textContent = m ? `${m.project.meta.title}${m.courseVersion ? `, version ${m.courseVersion}` : ""}` : "";

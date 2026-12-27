@@ -80,6 +80,7 @@ export const UI_ICONS = {
   "circle-dot": [{"tag":"circle","cx":12,"cy":12,"r":1},{"tag":"circle","cx":12,"cy":12,"r":10}],
   "circle-question-mark": [{"tag":"circle","cx":12,"cy":12,"r":10},{"tag":"path","d":"M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"},{"tag":"path","d":"M12 17h.01"}],
   "clapperboard": [{"tag":"path","d":"m12.296 3.464 3.02 3.956"},{"tag":"path","d":"M20.2 6 3 11l-.9-2.4c-.3-1.1.3-2.2 1.3-2.5l13.5-4c1.1-.3 2.2.3 2.5 1.3z"},{"tag":"path","d":"M3 11h18v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"},{"tag":"path","d":"m6.18 5.276 3.1 3.899"}],
+  "clipboard-check": [{"tag":"rect","width":8,"height":4,"x":8,"y":2,"rx":1,"ry":1},{"tag":"path","d":"M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"},{"tag":"path","d":"m9 14 2 2 4-4"}],
   "clipboard-paste": [{"tag":"path","d":"M11 14h10"},{"tag":"path","d":"M16 4h2a2 2 0 0 1 2 2v1.344"},{"tag":"path","d":"m17 18 4-4-4-4"},{"tag":"path","d":"M8 4H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 1.793-1.113"},{"tag":"rect","x":8,"y":2,"width":8,"height":4,"rx":1}],
   "clock": [{"tag":"circle","cx":12,"cy":12,"r":10},{"tag":"path","d":"M12 6v6l4 2"}],
   "cloud": [{"tag":"path","d":"M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"}],

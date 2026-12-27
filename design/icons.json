@@ -7,6 +7,7 @@
       { "area": "Top bar", "command": "Redo", "icon": "redo-2", "keys": "Ctrl+Y" },
       { "area": "Top bar", "command": "Save", "icon": "save", "keys": "Ctrl+S" },
       { "area": "Top bar", "command": "Preview", "icon": "monitor-play", "keys": "Ctrl+P" },
+      { "area": "Top bar", "command": "Test in Track", "icon": "clipboard-check" },
       { "area": "Top bar", "command": "Publish", "icon": "upload", "keys": "Ctrl+Shift+P" },
       { "area": "Top bar", "command": "Search for a command", "icon": "search", "keys": "Ctrl+K" },
       { "area": "Top bar", "command": "All changes saved", "icon": "circle-check" },
