@@ -1,7 +1,7 @@
 // Tests for what Test in Track says to the author, and the packages it offers.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { notTestedText, openedLine, TRACK_PACKAGES, TRACK_PAGE } from "./trackdialog.ts";
+import { MISSING_NOTE, NOT_FOUND, notTestedText, openedLine, TRACK_PACKAGES, TRACK_PAGE } from "./trackdialog.ts";
 
 test("the four kinds of package a publish makes can be tested, SCORM 1.2 first", () => {
   assert.deepEqual(TRACK_PACKAGES.map(([kind]) => kind), ["scorm12", "scorm2004", "xapi", "cmi5"]);
@@ -19,4 +19,8 @@ test("a cancelled test and a course with errors say so", () => {
 
 test("Track comes from its own releases page", () => {
   assert.equal(TRACK_PAGE, "https://github.com/jasonswrench-beep/openstage_track/releases/latest");
+});
+
+test("without Track, both messages name the button that gets it", () => {
+  for (const text of [MISSING_NOTE, NOT_FOUND]) assert.match(text, /Choose Get OpenStage Track/);
 });

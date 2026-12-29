@@ -10,6 +10,11 @@ export const TRACK_PAGE = "https://github.com/jasonswrench-beep/openstage_track/
 
 export const TRACK_PACKAGES: readonly [PackageKind, string][] = [["scorm12", "SCORM 1.2"], ["scorm2004", "SCORM 2004"], ["xapi", "xAPI"], ["cmi5", "cmi5"]];
 
+/** Shown and said when the dialog opens on a computer without Track. */
+export const MISSING_NOTE = "OpenStage Track is not installed on this computer. It is a free program with its own installer. Choose Get OpenStage Track, install it, then choose Test here again. You do not need to restart Author.";
+/** Said when Test is chosen and Track is still not there. */
+export const NOT_FOUND = "OpenStage Track was not found, so nothing was tested. Choose Get OpenStage Track to download it, then choose Test again.";
+
 type Attrs = Record<string, string | boolean>;
 function h<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Attrs = {}, ...kids: Node[]): HTMLElementTagNameMap[K] {
   const e = document.createElement(tag);
@@ -55,9 +60,10 @@ export function openTrackTest(opts: TrackOptions): Promise<{ package: PackageKin
     const failure = h("p", { class: "dialog-error", role: "alert" });
     const problems = h("ul", { class: "pb-problems", "aria-label": "Errors that stopped the test" });
     const get = h("button", { type: "button", text: "Get OpenStage Track" });
-    const missing = h("div", { id: "tk-missing", hidden: true },
-      h("p", { text: "OpenStage Track is not installed on this computer. It is a free program with its own installer. Install it, then choose Test here again. You do not need to restart Author." }),
-      h("div", { class: "btn-row" }, get));
+    // The note goes into a live region that is already there, so a screen reader says it when it appears: focus is on Test, past it.
+    const missingNote = h("div", { role: "status" });
+    const missing = h("div", { id: "tk-missing" }, missingNote);
+    const getRow = h("div", { class: "btn-row" }, get);
     const go = h("button", { type: "button", text: "Test" });
     const closeBtn = h("button", { type: "button", text: "Close" });
 
@@ -75,7 +81,13 @@ export function openTrackTest(opts: TrackOptions): Promise<{ package: PackageKin
     /** Whether Track is there. The note about getting it shows only while it is not. */
     const look = async (): Promise<boolean> => {
       const there = await b.trackAvailable().catch(() => false);
-      missing.hidden = there;
+      if (there) {
+        missingNote.replaceChildren();
+        getRow.remove();
+      } else if (!getRow.isConnected) {
+        missingNote.replaceChildren(h("p", { text: MISSING_NOTE }));
+        missing.append(getRow);
+      }
       return there;
     };
 
@@ -87,7 +99,7 @@ export function openTrackTest(opts: TrackOptions): Promise<{ package: PackageKin
       refresh();
       try {
         if (!(await look())) {
-          failure.textContent = "OpenStage Track was not found, so nothing was tested.";
+          failure.textContent = NOT_FOUND;
           return;
         }
         status.textContent = "Saving your project first.";

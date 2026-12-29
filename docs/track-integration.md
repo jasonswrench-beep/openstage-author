@@ -20,8 +20,8 @@ reporting to Track.
 
 ## If Track is not installed
 
-The dialog says so and offers **Get OpenStage Track**, which opens its releases page. Install it and choose **Test** again. Author looks each time, so it does
-not have to be restarted.
+The dialog says so, in a status message that screen readers can announce, and offers **Get OpenStage Track**, which opens its releases page. Install it and
+choose **Test** again. Author looks each time, so it does not have to be restarted.
 
 The commands are not shown on a Mac, where Author does not look for Track yet.
 
